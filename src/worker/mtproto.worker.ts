@@ -374,9 +374,26 @@ function createTransportWebSocket(network: NetworkConfig): WebSocketConstructor 
 let tgClient: TelegramClient | null = null;
 let qrAbortController: AbortController | null = null;
 let pendingQrPasswordResolve: ((pwd: string) => void) | null = null;
+let pendingQrPasswordReject: ((err: unknown) => void) | null = null;
+let pendingQrPasswordAttempt: {
+  resolve: (res: { status: 'authorized'; user: TelegramUserSummary }) => void;
+  reject: (err: unknown) => void;
+} | null = null;
 let attributionAborted = false;
 let clientGeneration = 0;
 let channelSyncGeneration = 0;
+
+function clearQrPasswordState(reason?: unknown) {
+  const rejectInput = pendingQrPasswordReject;
+  const attempt = pendingQrPasswordAttempt;
+  pendingQrPasswordResolve = null;
+  pendingQrPasswordReject = null;
+  pendingQrPasswordAttempt = null;
+  if (reason !== undefined) {
+    rejectInput?.(reason);
+    attempt?.reject(reason);
+  }
+}
 
 const channelAvatarCache = new Map<number, string>();
 const mediaPreviewCache = new Map<string, PostMediaPreview>();
@@ -771,6 +788,9 @@ async function ensureClientInitialized(
   clientGeneration += 1;
   channelSyncGeneration += 1;
   attributionAborted = true;
+  clearQrPasswordState(new Error('QR_ABORTED'));
+  qrAbortController?.abort();
+  qrAbortController = null;
 
   if (tgClient) {
     try {
@@ -845,47 +865,85 @@ async function handleCommand(cmd: WorkerCommand): Promise<unknown> {
     }
 
     case 'abort_qr': {
+      clearQrPasswordState(new Error('QR_ABORTED'));
       qrAbortController?.abort();
       qrAbortController = null;
-      pendingQrPasswordResolve = null;
       return { aborted: true };
     }
 
     case 'start_qr': {
       if (!tgClient) throw new Error('Client not initialized');
+      clearQrPasswordState(new Error('QR_ABORTED'));
       qrAbortController?.abort();
       qrAbortController = new AbortController();
       const signal = qrAbortController.signal;
 
-      const user = await tgClient.signInQr({
-        abortSignal: signal,
-        onUrlUpdated: (url, expires) => {
-          postWorkerEvent({
-            type: 'qr_updated',
-            url,
-            expiresAt: expires.getTime(),
-          });
-        },
-        onQrScanned: () => {
-          postWorkerEvent({ type: 'qr_scanned' });
-        },
-        password: async () => {
-          postWorkerEvent({ type: 'qr_password_needed' });
-          return new Promise<string>((resolve) => {
-            pendingQrPasswordResolve = resolve;
-          });
-        },
-      });
+      try {
+        const user = await tgClient.signInQr({
+          abortSignal: signal,
+          onUrlUpdated: (url, expires) => {
+            postWorkerEvent({
+              type: 'qr_updated',
+              url,
+              expiresAt: expires.getTime(),
+            });
+          },
+          onQrScanned: () => {
+            postWorkerEvent({ type: 'qr_scanned' });
+          },
+          password: async () => {
+            if (signal.aborted) {
+              throw signal.reason instanceof Error ? signal.reason : new Error('QR_ABORTED');
+            }
+            postWorkerEvent({ type: 'qr_password_needed' });
+            return new Promise<string>((resolve, reject) => {
+              const onAbort = () => {
+                pendingQrPasswordResolve = null;
+                pendingQrPasswordReject = null;
+                reject(signal.reason instanceof Error ? signal.reason : new Error('QR_ABORTED'));
+              };
+              signal.addEventListener('abort', onAbort, { once: true });
+              pendingQrPasswordResolve = (pwd: string) => {
+                signal.removeEventListener('abort', onAbort);
+                pendingQrPasswordResolve = null;
+                pendingQrPasswordReject = null;
+                resolve(pwd);
+              };
+              pendingQrPasswordReject = (err: unknown) => {
+                signal.removeEventListener('abort', onAbort);
+                pendingQrPasswordResolve = null;
+                pendingQrPasswordReject = null;
+                reject(err);
+              };
+            });
+          },
+          invalidPasswordCallback: async () => {
+            const attempt = pendingQrPasswordAttempt;
+            pendingQrPasswordAttempt = null;
+            attempt?.reject(new Error('PASSWORD_HASH_INVALID'));
+          },
+        });
 
-      const summary: TelegramUserSummary = {
-        id: user.id,
-        firstName: user.firstName,
-        lastName: user.lastName ?? undefined,
-        username: user.username ?? undefined,
-        phone: user.phoneNumber ?? undefined,
-      };
-      postWorkerEvent({ type: 'authorized', user: summary });
-      return summary;
+        const summary: TelegramUserSummary = {
+          id: user.id,
+          firstName: user.firstName,
+          lastName: user.lastName ?? undefined,
+          username: user.username ?? undefined,
+          phone: user.phoneNumber ?? undefined,
+        };
+        const attempt = pendingQrPasswordAttempt;
+        clearQrPasswordState();
+        attempt?.resolve({ status: 'authorized', user: summary });
+        postWorkerEvent({ type: 'authorized', user: summary });
+        return summary;
+      } catch (err) {
+        clearQrPasswordState(err);
+        throw err;
+      } finally {
+        if (qrAbortController?.signal === signal) {
+          qrAbortController = null;
+        }
+      }
     }
 
     case 'send_code': {
@@ -937,10 +995,13 @@ async function handleCommand(cmd: WorkerCommand): Promise<unknown> {
     case 'check_password': {
       if (!tgClient) throw new Error('Client not initialized');
       if (pendingQrPasswordResolve) {
-        const resolve = pendingQrPasswordResolve;
+        const resolveInput = pendingQrPasswordResolve;
         pendingQrPasswordResolve = null;
-        resolve(cmd.password);
-        return { status: 'submitted_to_qr' };
+        return new Promise<{ status: 'authorized'; user: TelegramUserSummary }>((resolve, reject) => {
+          pendingQrPasswordAttempt?.reject(new Error('Superseded by newer 2FA attempt'));
+          pendingQrPasswordAttempt = { resolve, reject };
+          resolveInput(cmd.password);
+        });
       }
       const user = await tgClient.checkPassword(cmd.password);
       const summary: TelegramUserSummary = {
@@ -963,6 +1024,9 @@ async function handleCommand(cmd: WorkerCommand): Promise<unknown> {
       clientGeneration += 1;
       channelSyncGeneration += 1;
       attributionAborted = true;
+      clearQrPasswordState(new Error('QR_ABORTED'));
+      qrAbortController?.abort();
+      qrAbortController = null;
       channelAvatarCache.clear();
       mediaPreviewCache.clear();
       if (tgClient) {

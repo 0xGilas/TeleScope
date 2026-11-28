@@ -148,6 +148,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = React.memo(({
   }, []);
 
   useEffect(() => {
+    if (authStep !== 'connecting') {
+      setBusy(false);
+    }
+    if (authStep === 'idle') {
+      setPasswordInput('');
+    }
+  }, [authStep]);
+
+  useEffect(() => {
     if (forceShowApiBox) {
       setShowApiBox(true);
       scheduleApiIdFocus();
@@ -615,6 +624,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = React.memo(({
                     aria-selected={loginMethod === 'qr'}
                     aria-controls="auth-tabpanel-qr"
                     onClick={() => {
+                      setBusy(false);
+                      setPasswordInput('');
                       setLoginMethod('qr');
                       onResetAuth();
                     }}
@@ -634,6 +645,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = React.memo(({
                     aria-selected={loginMethod === 'phone'}
                     aria-controls="auth-tabpanel-phone"
                     onClick={() => {
+                      setBusy(false);
+                      setPasswordInput('');
                       setLoginMethod('phone');
                       onResetAuth();
                     }}

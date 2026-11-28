@@ -240,6 +240,11 @@ export function App() {
 
   const channelSyncReqIdRef = useRef(0);
   const apiCredsSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const qrSessionRef = useRef<{
+    id: number;
+    resolveReady: (() => void) | null;
+    rejectReady: ((err: unknown) => void) | null;
+  }>({ id: 0, resolveReady: null, rejectReady: null });
 
   useEffect(() => {
     persistenceRef.current = { mode: persistenceMode, pin: vaultPin };
@@ -561,14 +566,26 @@ export function App() {
         setQrUrl(url);
         setQrExpiresAt(expiresAt);
         setAuthStep('qr_ready');
+        const resolveReady = qrSessionRef.current.resolveReady;
+        qrSessionRef.current.resolveReady = null;
+        qrSessionRef.current.rejectReady = null;
+        resolveReady?.();
       },
       onQrScanned: () => {
         setAuthStep('qr_scanned');
       },
       onQrPasswordNeeded: () => {
         setAuthStep('password_needed');
+        const resolveReady = qrSessionRef.current.resolveReady;
+        qrSessionRef.current.resolveReady = null;
+        qrSessionRef.current.rejectReady = null;
+        resolveReady?.();
       },
       onAuthorized: () => {
+        const resolveReady = qrSessionRef.current.resolveReady;
+        qrSessionRef.current.resolveReady = null;
+        qrSessionRef.current.rejectReady = null;
+        resolveReady?.();
         handleAuthorized();
       },
       onScanProgress: (_chId, count) => {
@@ -661,15 +678,51 @@ export function App() {
   const handleStartQr = useCallback(async () => {
     const creds = validateApiCreds(apiCredsRef.current);
     if (!creds) return;
+    const sessionId = ++qrSessionRef.current.id;
+    qrSessionRef.current.resolveReady?.();
+    qrSessionRef.current.resolveReady = null;
+    qrSessionRef.current.rejectReady = null;
     setAuthError(null);
     setAuthStep('connecting');
     try {
       await telegramBridge.init(creds, networkRef.current);
-      await telegramBridge.startQr();
+      if (qrSessionRef.current.id !== sessionId) return;
+
+      await new Promise<void>((resolve, reject) => {
+        qrSessionRef.current.resolveReady = resolve;
+        qrSessionRef.current.rejectReady = reject;
+
+        telegramBridge.startQr().then(
+          () => {
+            if (qrSessionRef.current.id !== sessionId) return;
+            const resolveReady = qrSessionRef.current.resolveReady;
+            qrSessionRef.current.resolveReady = null;
+            qrSessionRef.current.rejectReady = null;
+            resolveReady?.();
+          },
+          (err) => {
+            if (qrSessionRef.current.id !== sessionId) return;
+            const rejectReady = qrSessionRef.current.rejectReady;
+            qrSessionRef.current.resolveReady = null;
+            qrSessionRef.current.rejectReady = null;
+            if (rejectReady) {
+              rejectReady(err);
+              return;
+            }
+            const rawMsg = err instanceof Error ? err.message : t.errQrLoginFailed;
+            if (/QR_ABORTED|AbortError/i.test(rawMsg)) return;
+            setAuthStep('idle');
+            setAuthError(rawMsg.includes('API_ID_INVALID') ? t.apiIdInvalidError : rawMsg);
+          },
+        );
+      });
     } catch (err) {
+      if (qrSessionRef.current.id !== sessionId) return;
       setAuthStep('idle');
       const rawMsg = err instanceof Error ? err.message : t.errQrLoginFailed;
-      setAuthError(rawMsg.includes('API_ID_INVALID') ? t.apiIdInvalidError : rawMsg);
+      if (!/QR_ABORTED|AbortError/i.test(rawMsg)) {
+        setAuthError(rawMsg.includes('API_ID_INVALID') ? t.apiIdInvalidError : rawMsg);
+      }
     }
   }, [validateApiCreds, t.errQrLoginFailed, t.apiIdInvalidError]);
 
@@ -715,7 +768,8 @@ export function App() {
     try {
       await telegramBridge.checkPassword(password);
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : t.errInvalid2Fa);
+      const msg = err instanceof Error ? err.message : t.errInvalid2Fa;
+      setAuthError(msg.includes('PASSWORD_HASH_INVALID') ? t.errInvalid2Fa : msg);
     }
   }, [t.errInvalid2Fa]);
 
@@ -1339,6 +1393,11 @@ export function App() {
           onVerifyCode={handleVerifyCode}
           onCheckPassword={handleCheckPassword}
           onResetAuth={() => {
+            qrSessionRef.current.id += 1;
+            const resolveReady = qrSessionRef.current.resolveReady;
+            qrSessionRef.current.resolveReady = null;
+            qrSessionRef.current.rejectReady = null;
+            resolveReady?.();
             setAuthStep('idle');
             setAuthError(null);
             setQrUrl(null);
