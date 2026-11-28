@@ -19,6 +19,7 @@ import type {
 } from './types/analytics';
 import { getTranslations } from './i18n/translations';
 import {
+  ATTRIBUTION_BATCH_SIZE,
   buildSnapshotFromPosts,
   computeEvergreenRatio,
   computeSnapshotDeltas,
@@ -1172,7 +1173,7 @@ export function App() {
         activeBundle.channel.id,
         candidates,
         activeBundle.channel.statsDc,
-        40,
+        ATTRIBUTION_BATCH_SIZE,
       );
 
       setBundlesByChannel((prev) => {

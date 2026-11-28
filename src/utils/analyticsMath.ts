@@ -23,6 +23,8 @@ import type {
   WeekdayHourCell,
 } from '../types/analytics';
 
+export const ATTRIBUTION_BATCH_SIZE = 120;
+
 export function formatDateKey(unixMs: number): string {
   const d = new Date(unixMs);
   const y = d.getUTCFullYear();

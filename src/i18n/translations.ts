@@ -163,6 +163,13 @@ export const translations = {
     unattributedGapLabel: 'شکاف اسکن‌نشده',
     scanAttributionBtn: 'اسکن آمار روزانه پست‌ها (MTProto)',
     scanningAttributionText: 'در حال اسکن پست‌ها...',
+    scanBatchBtn: (nextCount: number, remaining: number): string =>
+      remaining <= nextCount
+        ? `اسکن ${remaining} پست باقی‌مانده`
+        : `اسکن ${nextCount} پست بعدی (${remaining} باقی‌مانده)`,
+    allPostsScannedBtn: (total: number): string => `همه پست‌ها اسکن شدند (${total}/${total})`,
+    scanBatchHint: (scanned: number, total: number, batchSize: number): string =>
+      `اسکن‌شده: ${scanned} از ${total} پست · هر کلیک تا ${batchSize} پست را بررسی می‌کند`,
     attributionHowTitle: 'نحوه محاسبه منشأ ویو و شیرهای روزانه:',
     attributionHowBody:
       'تلگرام در API آمار تک‌پیام (stats.getMessageStats) نمودار روزانه Views و Shares هر پیام را ذخیره می‌کند. TeleScope با تجمیع این داده‌ها روی تمام پست‌های تاریخچه، سهم دقیق هر پست قدیمی یا جدید را در ویو و شیرهای آن تاریخ محاسبه می‌کند.',
@@ -508,6 +515,13 @@ export const translations = {
     unattributedGapLabel: 'Unscanned Gap',
     scanAttributionBtn: 'Scan Post Timelines (MTProto)',
     scanningAttributionText: 'Scanning posts...',
+    scanBatchBtn: (nextCount: number, remaining: number): string =>
+      remaining <= nextCount
+        ? `Scan remaining ${remaining} posts`
+        : `Scan next ${nextCount} posts (${remaining} left)`,
+    allPostsScannedBtn: (total: number): string => `All posts scanned (${total}/${total})`,
+    scanBatchHint: (scanned: number, total: number, batchSize: number): string =>
+      `Scanned ${scanned} of ${total} posts · each click scans up to ${batchSize} posts`,
     attributionHowTitle: 'How per-date attribution works:',
     attributionHowBody:
       'Telegram stores daily Views & Shares series per message inside stats.getMessageStats (covering both public reposts and private forwards). TeleScope aggregates those timelines across your post archive to pinpoint every post’s exact contribution on any clicked date.',

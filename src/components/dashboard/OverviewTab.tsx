@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpRight,
+  CheckCircle2,
   Flame,
   Info,
   Layers,
@@ -16,6 +17,7 @@ import type {
 } from '../../types/analytics';
 import { getTranslations } from '../../i18n/translations';
 import {
+  ATTRIBUTION_BATCH_SIZE,
   attributeDateFromMessageStats,
   computeChannelBenchmarks,
   formatCalendarDate,
@@ -123,6 +125,22 @@ export const OverviewTab: React.FC<OverviewTabProps> = React.memo(({
     dailyDeltas,
     publicForwardsByPost,
   ]);
+
+  const scanProgressSummary = useMemo(() => {
+    let scannableTotal = 0;
+    let remainingToScan = 0;
+    for (let i = 0; i < posts.length; i += 1) {
+      const p = posts[i];
+      if (p.forwards <= 0 && p.views <= 0) continue;
+      scannableTotal += 1;
+      if (!postStatsByPost[p.key]) {
+        remainingToScan += 1;
+      }
+    }
+    const scannedCount = scannableTotal - remainingToScan;
+    const nextBatchCount = Math.min(ATTRIBUTION_BATCH_SIZE, remainingToScan);
+    return { scannableTotal, remainingToScan, scannedCount, nextBatchCount };
+  }, [posts, postStatsByPost]);
 
   const kpis = [
     {
@@ -364,23 +382,45 @@ export const OverviewTab: React.FC<OverviewTabProps> = React.memo(({
             </div>
 
             {!isSampleMode && (
-              <button
-                type="button"
-                disabled={scanningAttribution}
-                onClick={onScanAttribution}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#2AABEE] px-3.5 py-2 text-xs font-semibold text-[#090C10] hover:bg-[#3CB7F5] disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                {scanningAttribution ? (
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Radar className="w-3.5 h-3.5" aria-hidden="true" />
+              <div className="flex flex-col items-start sm:items-end gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={scanningAttribution || scanProgressSummary.remainingToScan === 0}
+                  onClick={onScanAttribution}
+                  className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    scanProgressSummary.remainingToScan === 0 && !scanningAttribution
+                      ? 'border border-[#22C55E]/35 bg-[#22C55E]/12 text-[#4DCD5E] cursor-default'
+                      : 'bg-[#2AABEE] text-[#090C10] hover:bg-[#3CB7F5] disabled:opacity-60 cursor-pointer'
+                  }`}
+                >
+                  {scanningAttribution ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                  ) : scanProgressSummary.remainingToScan === 0 ? (
+                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <Radar className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span>
+                    {scanningAttribution && attributionProgress
+                      ? `${t.scanningAttributionText} (${attributionProgress.completed}/${attributionProgress.total})`
+                      : scanProgressSummary.remainingToScan === 0
+                        ? t.allPostsScannedBtn(scanProgressSummary.scannableTotal)
+                        : t.scanBatchBtn(
+                            scanProgressSummary.nextBatchCount,
+                            scanProgressSummary.remainingToScan,
+                          )}
+                  </span>
+                </button>
+                {scanProgressSummary.remainingToScan > 0 && !scanningAttribution && (
+                  <span className="text-[11px] text-[#8B9BB0] font-mono-num">
+                    {t.scanBatchHint(
+                      scanProgressSummary.scannedCount,
+                      scanProgressSummary.scannableTotal,
+                      ATTRIBUTION_BATCH_SIZE,
+                    )}
+                  </span>
                 )}
-                <span>
-                  {scanningAttribution && attributionProgress
-                    ? `${t.scanningAttributionText} (${attributionProgress.completed}/${attributionProgress.total})`
-                    : t.scanAttributionBtn}
-                </span>
-              </button>
+              </div>
             )}
           </div>
 

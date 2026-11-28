@@ -1342,7 +1342,7 @@ async function handleCommand(cmd: WorkerCommand): Promise<unknown> {
         accessHash: inputPeer.accessHash,
       };
 
-      const maxPosts = Math.min(60, cmd.maxPosts ?? 40);
+      const maxPosts = Math.min(200, cmd.maxPosts ?? 120);
       const candidates = [...cmd.posts]
         .filter((p) => p.forwards > 0 || p.views > 0)
         .slice(0, maxPosts);
@@ -1390,7 +1390,7 @@ async function handleCommand(cmd: WorkerCommand): Promise<unknown> {
         });
 
         if (i < candidates.length - 1) {
-          await sleep(140);
+          await sleep(160);
         }
       }
 
