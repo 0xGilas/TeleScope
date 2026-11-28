@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Lock, LogOut, Radio, Search, Shield, X } from 'lucide-react';
+import { Calendar, Lock, LogOut, Radio, Search, Shield, X } from 'lucide-react';
 import type {
+  CalendarMode,
   ChannelSummary,
   LanguageCode,
   SessionPersistenceMode,
@@ -13,6 +14,8 @@ import { ChannelAvatar } from '../common/ChannelAvatar';
 
 interface SidebarProps {
   lang: LanguageCode;
+  calendarMode: CalendarMode;
+  onChangeCalendarMode: (mode: CalendarMode) => void;
   channels: ChannelSummary[];
   activeChannelId: number | null;
   onSelectChannel: (channelId: number) => void;
@@ -28,6 +31,8 @@ interface SidebarProps {
 
 export const Sidebar: React.FC<SidebarProps> = React.memo(({
   lang,
+  calendarMode,
+  onChangeCalendarMode,
   channels,
   activeChannelId,
   onSelectChannel,
@@ -113,6 +118,39 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
             <span>{lang === 'fa' ? 'ذخیره' : 'Save'}</span>
           </button>
         )}
+      </div>
+
+      {/* Calendar Preference Row */}
+      <div className="px-4 py-2 border-b border-white/[0.07] bg-[#0B0F14]/40 flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 text-[11px] text-[#8B9BB0]">
+          <Calendar className="w-3.5 h-3.5 text-[#5EC2F6] shrink-0" aria-hidden="true" />
+          <span>{t.calendarLabel}</span>
+        </span>
+        <div className="inline-flex items-center gap-0.5 rounded-md bg-[#090C10] p-0.5 border border-white/[0.08]">
+          {(
+            [
+              { id: 'jalali', label: t.calJalali },
+              { id: 'gregorian', label: t.calGregorian },
+            ] as const
+          ).map((opt) => {
+            const active = calendarMode === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onChangeCalendarMode(opt.id)}
+                className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#2AABEE] text-[#090C10] font-semibold'
+                    : 'text-[#8B9BB0] hover:text-[#F0F4F8]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Channels List */}

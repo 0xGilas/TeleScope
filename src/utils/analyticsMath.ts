@@ -1,6 +1,7 @@
 import type {
   AlbumChildItem,
   AttributedPostContribution,
+  CalendarMode,
   ChannelBenchmarks,
   ChannelSnapshot,
   DailyDeltaRecord,
@@ -656,8 +657,72 @@ export function computeChannelBenchmarks(posts: PostRecord[]): ChannelBenchmarks
   };
 }
 
+const PERSIAN_TIMEZONES = new Set([
+  'asia/tehran',
+  'iran',
+  'asia/kabul',
+  'asia/dushanbe',
+]);
+
+export function detectDefaultLanguageFromTimezone(timeZone?: string): LanguageCode {
+  try {
+    const resolved =
+      timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? '';
+    if (PERSIAN_TIMEZONES.has(resolved.trim().toLowerCase())) {
+      return 'fa';
+    }
+  } catch {
+    // ignore
+  }
+  return 'en';
+}
+
+const calendarDateFormatterCache = new Map<string, Intl.DateTimeFormat>();
+
+export function formatCalendarDate(
+  unixMs: number,
+  lang: LanguageCode,
+  calendarMode: CalendarMode,
+  options?: { includeYear?: boolean; includeTime?: boolean },
+): string {
+  if (!Number.isFinite(unixMs)) return '—';
+  const includeYear = Boolean(options?.includeYear);
+  const includeTime = Boolean(options?.includeTime);
+  const cacheKey = `${lang}:${calendarMode}:${includeYear ? 1 : 0}:${includeTime ? 1 : 0}`;
+  let formatter = calendarDateFormatterCache.get(cacheKey);
+  if (!formatter) {
+    const locale =
+      lang === 'fa'
+        ? calendarMode === 'jalali'
+          ? 'fa-IR-u-ca-persian'
+          : 'fa-IR-u-ca-gregory'
+        : calendarMode === 'jalali'
+          ? 'en-US-u-ca-persian'
+          : 'en-US-u-ca-gregory';
+    formatter = new Intl.DateTimeFormat(locale, {
+      ...(includeYear ? { year: 'numeric' } : {}),
+      month: 'short',
+      day: 'numeric',
+      ...(includeTime ? { hour: '2-digit', minute: '2-digit' } : {}),
+      timeZone: 'UTC',
+    });
+    calendarDateFormatterCache.set(cacheKey, formatter);
+  }
+  return formatter.format(unixMs);
+}
+
+export function formatDateKeyDisplay(
+  dateKey: string,
+  lang: LanguageCode,
+  calendarMode: CalendarMode,
+  includeYear = true,
+): string {
+  const ts = Date.parse(`${dateKey}T00:00:00.000Z`);
+  if (!Number.isFinite(ts)) return dateKey;
+  return formatCalendarDate(ts, lang, calendarMode, { includeYear });
+}
+
 export function getTimezoneOffsetMinutes(mode: TimezoneMode): number {
-  if (mode === 'iran') return 210; // UTC+03:30
   if (mode === 'local' && typeof Date !== 'undefined') {
     return -new Date().getTimezoneOffset();
   }

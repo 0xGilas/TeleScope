@@ -1,6 +1,7 @@
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { ArrowDown, Layers, Search } from 'lucide-react';
 import type {
+  CalendarMode,
   LanguageCode,
   PostFilterMode,
   PostRecord,
@@ -10,25 +11,18 @@ import { getTranslations } from '../../i18n/translations';
 import {
   computeChannelBenchmarks,
   filterAndSortPosts,
+  formatCalendarDate,
   getPostDisplayTitle,
 } from '../../utils/analyticsMath';
 
 interface ShareDetectiveTabProps {
   lang: LanguageCode;
+  calendarMode: CalendarMode;
   posts: PostRecord[];
   onOpenPost: (post: PostRecord) => void;
 }
 
 const PAGE_SIZE = 50;
-
-const shortDateFormatterCache: Record<LanguageCode, Intl.DateTimeFormat> = {
-  fa: new Intl.DateTimeFormat('fa-IR', { month: 'short', day: 'numeric', timeZone: 'UTC' }),
-  en: new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }),
-};
-
-function formatShortDate(ts: number, lang: LanguageCode): string {
-  return Number.isFinite(ts) ? shortDateFormatterCache[lang].format(ts) : '—';
-}
 
 function useIsDesktop(): boolean {
   const [isDesktop, setIsDesktop] = useState(() =>
@@ -48,6 +42,7 @@ function useIsDesktop(): boolean {
 
 export const ShareDetectiveTab: React.FC<ShareDetectiveTabProps> = React.memo(({
   lang,
+  calendarMode,
   posts,
   onOpenPost,
 }) => {
@@ -233,7 +228,7 @@ export const ShareDetectiveTab: React.FC<ShareDetectiveTabProps> = React.memo(({
                       className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] font-mono-num"
                     >
                       <span className="text-[#8B9BB0]">
-                        {formatShortDate(post.date, lang)}
+                        {formatCalendarDate(post.date, lang, calendarMode)}
                       </span>
                       <div className="flex items-center gap-2.5">
                         <span className={isOutlier ? 'text-[#4dcd5e] font-semibold' : 'text-[#f5f7fa]'}>
@@ -346,7 +341,7 @@ export const ShareDetectiveTab: React.FC<ShareDetectiveTabProps> = React.memo(({
                           </button>
                         </td>
                         <td className="py-2.5 px-3 text-xs text-[#8B9BB0] font-mono-num whitespace-nowrap">
-                          {formatShortDate(post.date, lang)}
+                          {formatCalendarDate(post.date, lang, calendarMode)}
                         </td>
                         <td className="py-2.5 px-3 text-end text-xs font-mono-num whitespace-nowrap">
                           <span dir="ltr" className="inline-flex items-baseline gap-1.5">

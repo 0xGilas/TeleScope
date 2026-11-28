@@ -3,6 +3,7 @@ import { Camera, Loader2, Menu, RefreshCw, X } from 'lucide-react';
 import type {
   ApiCredentials,
   AuthStep,
+  CalendarMode,
   ChannelAnalyticsBundle,
   ChannelSnapshot,
   ChannelSummary,
@@ -21,6 +22,7 @@ import {
   buildSnapshotFromPosts,
   computeEvergreenRatio,
   computeSnapshotDeltas,
+  detectDefaultLanguageFromTimezone,
   extractDailyActivityFromGraph,
   formatDateKey,
   groupAlbumPosts,
@@ -186,16 +188,28 @@ export function App() {
     } catch {
       // ignore
     }
-    return 'fa';
+    return detectDefaultLanguageFromTimezone();
   });
   const [timezoneMode, setTimezoneMode] = useState<TimezoneMode>(() => {
     try {
       const saved = localStorage.getItem('telescope_tz_v1');
-      if (saved === 'iran' || saved === 'local' || saved === 'utc') return saved;
+      if (saved === 'local' || saved === 'utc') return saved;
     } catch {
       // ignore
     }
-    return 'iran';
+    return 'local';
+  });
+  const [calendarMode, setCalendarMode] = useState<CalendarMode>(() => {
+    try {
+      const savedCal = localStorage.getItem('telescope_cal_v1');
+      if (savedCal === 'jalali' || savedCal === 'gregorian') return savedCal;
+      const savedLang = localStorage.getItem('telescope_lang_v1');
+      if (savedLang === 'en') return 'gregorian';
+      if (savedLang === 'fa') return 'jalali';
+    } catch {
+      // ignore
+    }
+    return detectDefaultLanguageFromTimezone() === 'fa' ? 'jalali' : 'gregorian';
   });
   const [scanDepth, setScanDepth] = useState<number>(400);
   const t = getTranslations(lang);
@@ -305,6 +319,14 @@ export function App() {
       // ignore
     }
   }, [timezoneMode]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('telescope_cal_v1', calendarMode);
+    } catch {
+      // ignore
+    }
+  }, [calendarMode]);
 
   // Escape key closes modals/drawers cleanly
   useEffect(() => {
@@ -1224,6 +1246,10 @@ export function App() {
     setLang((l) => (l === 'fa' ? 'en' : 'fa'));
   }, []);
 
+  const handleToggleCalendar = useCallback(() => {
+    setCalendarMode((c) => (c === 'jalali' ? 'gregorian' : 'jalali'));
+  }, []);
+
   const handleOpenVaultModal = useCallback(() => {
     setSnapshotModalOpen(true);
   }, []);
@@ -1291,6 +1317,8 @@ export function App() {
         <AuthScreen
           lang={lang}
           onToggleLang={handleToggleLang}
+          calendarMode={calendarMode}
+          onToggleCalendar={handleToggleCalendar}
           network={network}
           onOpenNetworkModal={() => setNetworkModalOpen(true)}
           apiCreds={apiCreds}
@@ -1343,6 +1371,8 @@ export function App() {
     <div className="min-h-screen telescope-canvas text-[#F0F4F8] flex">
       <Sidebar
         lang={lang}
+        calendarMode={calendarMode}
+        onChangeCalendarMode={setCalendarMode}
         channels={channels}
         activeChannelId={activeChannelId}
         onSelectChannel={handleSelectChannel}
@@ -1629,6 +1659,7 @@ export function App() {
               {activeTab === 'overview' && (
                 <OverviewTab
                   lang={lang}
+                  calendarMode={calendarMode}
                   bundle={activeBundle}
                   isSampleMode={isSampleMode}
                   selectedDateKey={selectedDateKey}
@@ -1645,6 +1676,7 @@ export function App() {
               {activeTab === 'detective' && (
                 <ShareDetectiveTab
                   lang={lang}
+                  calendarMode={calendarMode}
                   posts={activeBundle.posts}
                   onOpenPost={handleOpenPost}
                 />
@@ -1653,6 +1685,7 @@ export function App() {
               {activeTab === 'audience' && (
                 <AudienceTab
                   lang={lang}
+                  calendarMode={calendarMode}
                   bundle={activeBundle}
                   timezoneMode={timezoneMode}
                   onChangeTimezoneMode={setTimezoneMode}
@@ -1668,6 +1701,7 @@ export function App() {
         <Suspense fallback={modalSuspenseFallback}>
           <PostDetailDrawer
             lang={lang}
+            calendarMode={calendarMode}
             post={selectedPost}
             details={activeBundle ? activeBundle.postStatsByPost[selectedPost.key] : undefined}
             mediaPreview={
@@ -1694,6 +1728,7 @@ export function App() {
           <SnapshotModal
             open={snapshotModalOpen}
             lang={lang}
+            calendarMode={calendarMode}
             bundle={activeBundle}
             isSampleMode={isSampleMode}
             onClose={() => setSnapshotModalOpen(false)}

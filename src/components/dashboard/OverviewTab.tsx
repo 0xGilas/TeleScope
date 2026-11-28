@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  CalendarMode,
   ChannelAnalyticsBundle,
   LanguageCode,
   PostRecord,
@@ -16,15 +17,18 @@ import type {
 import { getTranslations } from '../../i18n/translations';
 import {
   attributeDateFromMessageStats,
-  formatDateKey,
   computeChannelBenchmarks,
+  formatCalendarDate,
   formatCompactNumber,
+  formatDateKey,
+  formatDateKeyDisplay,
   getPostDisplayTitle,
 } from '../../utils/analyticsMath';
 import { TelegramTimeChart } from '../charts/TelegramTimeChart';
 
 interface OverviewTabProps {
   lang: LanguageCode;
+  calendarMode: CalendarMode;
   bundle: ChannelAnalyticsBundle;
   isSampleMode: boolean;
   selectedDateKey: string | null;
@@ -35,15 +39,6 @@ interface OverviewTabProps {
   onAbortAttribution?: () => void;
   onSelectDate: (dateKey: string) => void;
   onOpenPost: (post: PostRecord) => void;
-}
-
-const shortDateFormatterCache: Record<LanguageCode, Intl.DateTimeFormat> = {
-  fa: new Intl.DateTimeFormat('fa-IR', { month: 'short', day: 'numeric', timeZone: 'UTC' }),
-  en: new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }),
-};
-
-function formatShortDate(ts: number, lang: LanguageCode): string {
-  return Number.isFinite(ts) ? shortDateFormatterCache[lang].format(ts) : '—';
 }
 
 function calcDeltaPct(curr: number, prev: number): { text: string; positive: boolean } {
@@ -60,6 +55,7 @@ const ATTRIBUTION_PAGE_SIZE = 30;
 
 export const OverviewTab: React.FC<OverviewTabProps> = React.memo(({
   lang,
+  calendarMode,
   bundle,
   isSampleMode,
   selectedDateKey,
@@ -99,7 +95,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = React.memo(({
       const shares = shareSeries?.values[idx] ?? 0;
       const views = viewSeries?.values[idx] ?? 0;
       const key = formatDateKey(ts);
-      const displayDate = formatShortDate(ts, lang);
+      const displayDate = formatCalendarDate(ts, lang, calendarMode);
       return { ts, key, displayDate, shares, views, score: shares * 50 + views };
     });
 
@@ -107,7 +103,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = React.memo(({
       .filter((p) => p.shares > 0 || p.views > 0)
       .sort((a, b) => b.shares - a.shares || b.views - a.views)
       .slice(0, 4);
-  }, [overview.interactionsGraph, lang]);
+  }, [overview.interactionsGraph, lang, calendarMode]);
 
   const attribution = useMemo(() => {
     if (!selectedDateKey) return null;
@@ -172,7 +168,8 @@ export const OverviewTab: React.FC<OverviewTabProps> = React.memo(({
         <div className="px-5 pt-4 pb-2 flex items-center justify-between gap-4">
           <h2 className="text-[13px] font-semibold text-[#5EC2F6]">{t.overviewSectionTitle}</h2>
           <div dir="ltr" className="text-[11px] font-mono-num text-[#8B9BB0]">
-            {formatShortDate(overview.periodFrom, lang)} — {formatShortDate(overview.periodTo, lang)}
+            {formatCalendarDate(overview.periodFrom, lang, calendarMode)} —{' '}
+            {formatCalendarDate(overview.periodTo, lang, calendarMode)}
           </div>
         </div>
 
@@ -289,6 +286,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = React.memo(({
           <TelegramTimeChart
             graph={overview.interactionsGraph}
             lang={lang}
+            calendarMode={calendarMode}
             titleOverride={t.interactionsTitle}
             subtitle={t.interactionsHint}
             dualAxisHint={t.dualAxisViewsSharesHint}
@@ -356,8 +354,8 @@ export const OverviewTab: React.FC<OverviewTabProps> = React.memo(({
             <div className="space-y-0.5">
               <h3 className="text-[13px] font-semibold text-[#5EC2F6]">
                 {t.attributionTitle}{' '}
-                <span dir="ltr" className="inline-block font-mono-num text-[#F59E0B] ms-1">
-                  {attribution.dateKey}
+                <span className="inline-block font-mono-num text-[#F59E0B] ms-1">
+                  {formatDateKeyDisplay(attribution.dateKey, lang, calendarMode, true)}
                 </span>
               </h3>
               <p className="text-xs text-[#8B9BB0] max-w-3xl leading-relaxed">
@@ -390,40 +388,58 @@ export const OverviewTab: React.FC<OverviewTabProps> = React.memo(({
           <div className="border-y border-white/[0.07] bg-[#0B0F14]/60 grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x rtl:divide-x-reverse divide-white/[0.06]">
             <div className="px-5 py-3">
               <div className="text-[11px] text-[#8B9BB0]">{t.channelGraphLabel}</div>
-              <div dir="ltr" className="mt-1 flex items-baseline gap-3 font-mono-num">
-                <span className="text-base font-bold text-[#4dcd5e]">
-                  {attribution.graphTotalViews.toLocaleString('en-US')} {t.viewsWord}
+              <div className="mt-1 flex flex-wrap items-baseline gap-3 font-mono-num">
+                <span className="inline-flex items-baseline gap-1 text-base font-bold text-[#4dcd5e]">
+                  <span dir="ltr" className="tabular-nums">
+                    {attribution.graphTotalViews.toLocaleString('en-US')}
+                  </span>
+                  <span>{t.viewsWord}</span>
                 </span>
-                <span className="text-xs font-semibold text-[#f5a623]">
-                  +{attribution.graphTotalShares} {t.sharesWord}
+                <span className="inline-flex items-baseline gap-1 text-xs font-semibold text-[#f5a623]">
+                  <span dir="ltr" className="tabular-nums">
+                    +{attribution.graphTotalShares}
+                  </span>
+                  <span>{t.sharesWord}</span>
                 </span>
               </div>
             </div>
 
             <div className="px-5 py-3">
               <div className="text-[11px] text-[#8B9BB0]">{t.attributedSumLabel}</div>
-              <div dir="ltr" className="mt-1 flex items-baseline gap-3 font-mono-num">
-                <span className="text-base font-bold text-[#f5f7fa]">
-                  {attribution.attributedViewsSum.toLocaleString('en-US')} {t.viewsWord}
+              <div className="mt-1 flex flex-wrap items-baseline gap-3 font-mono-num">
+                <span className="inline-flex items-baseline gap-1 text-base font-bold text-[#f5f7fa]">
+                  <span dir="ltr" className="tabular-nums">
+                    {attribution.attributedViewsSum.toLocaleString('en-US')}
+                  </span>
+                  <span>{t.viewsWord}</span>
                 </span>
-                <span className="text-xs font-semibold text-[#5eb5f7]">
-                  +{attribution.attributedSharesSum} {t.sharesWord}
+                <span className="inline-flex items-baseline gap-1 text-xs font-semibold text-[#5eb5f7]">
+                  <span dir="ltr" className="tabular-nums">
+                    +{attribution.attributedSharesSum}
+                  </span>
+                  <span>{t.sharesWord}</span>
                 </span>
               </div>
             </div>
 
             <div className="px-5 py-3">
               <div className="text-[11px] text-[#8B9BB0]">{t.unattributedGapLabel}</div>
-              <div dir="ltr" className="mt-1 flex items-baseline gap-3 font-mono-num">
+              <div className="mt-1 flex flex-wrap items-baseline gap-3 font-mono-num">
                 <span
-                  className={`text-base font-bold ${
+                  className={`inline-flex items-baseline gap-1 text-base font-bold ${
                     attribution.unattributedShares === 0 ? 'text-[#4dcd5e]' : 'text-[#f5a623]'
                   }`}
                 >
-                  {attribution.unattributedShares} {t.sharesWord}
+                  <span dir="ltr" className="tabular-nums">
+                    {attribution.unattributedShares}
+                  </span>
+                  <span>{t.sharesWord}</span>
                 </span>
                 <span className="text-[11px] text-[#8B9BB0]">
-                  ({bundle.scanStatus.attributedPostsCount}/{posts.length} {t.scannedLabel})
+                  <span dir="ltr" className="tabular-nums">
+                    ({bundle.scanStatus.attributedPostsCount}/{posts.length})
+                  </span>{' '}
+                  {t.scannedLabel}
                 </span>
               </div>
             </div>
@@ -454,7 +470,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = React.memo(({
                       <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#7f91a4] font-mono-num">
                         <span dir="ltr">#{item.post.primaryId}</span>
                         <span aria-hidden="true">·</span>
-                        <span>{formatShortDate(item.post.date, lang)}</span>
+                        <span>{formatCalendarDate(item.post.date, lang, calendarMode)}</span>
                         {item.post.isAlbum && (
                           <>
                             <span aria-hidden="true">·</span>
@@ -501,15 +517,39 @@ export const OverviewTab: React.FC<OverviewTabProps> = React.memo(({
                     </div>
 
                     <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0">
-                      <div className="text-end font-mono-num" dir="ltr">
-                        <div className="text-xs font-semibold text-[#f5a623]">
-                          +{item.sharesOnDate} {t.sharesWord} · {item.viewsOnDate.toLocaleString('en-US')} {t.viewsWord}
+                      <div className="text-end font-mono-num">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5 text-xs font-semibold text-[#f5a623]">
+                          <span className="inline-flex items-baseline gap-1">
+                            <span dir="ltr" className="tabular-nums">
+                              +{item.sharesOnDate}
+                            </span>
+                            <span>{t.sharesWord}</span>
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="inline-flex items-baseline gap-1">
+                            <span dir="ltr" className="tabular-nums">
+                              {item.viewsOnDate.toLocaleString('en-US')}
+                            </span>
+                            <span>{t.viewsWord}</span>
+                          </span>
                         </div>
-                        <div className="text-[11px] text-[#8B9BB0]">
-                          {t.publicShort} {item.post.publicSharesCount} / {t.privateShort} {item.post.privateSharesCount}
+                        <div className="flex items-center justify-end gap-1.5 text-[11px] text-[#8B9BB0]">
+                          <span className="inline-flex items-baseline gap-1">
+                            <span>{t.publicShort}</span>
+                            <span dir="ltr" className="tabular-nums">
+                              {item.post.publicSharesCount}
+                            </span>
+                          </span>
+                          <span aria-hidden="true">/</span>
+                          <span className="inline-flex items-baseline gap-1">
+                            <span>{t.privateShort}</span>
+                            <span dir="ltr" className="tabular-nums">
+                              {item.post.privateSharesCount}
+                            </span>
+                          </span>
                         </div>
                       </div>
-                      <ArrowUpRight className="w-4 h-4 text-[#8596AA]" aria-hidden="true" />
+                      <ArrowUpRight className="w-4 h-4 text-[#8596AA] rtl:-scale-x-100" aria-hidden="true" />
                     </div>
                   </button>
                 );
@@ -583,6 +623,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = React.memo(({
           <TelegramTimeChart
             graph={overview.growthGraph}
             lang={lang}
+            calendarMode={calendarMode}
             titleOverride={t.growthTitle}
             height={210}
             showRangeSlider={false}
@@ -592,6 +633,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = React.memo(({
           <TelegramTimeChart
             graph={overview.followersGraph}
             lang={lang}
+            calendarMode={calendarMode}
             titleOverride={t.followersTitle}
             height={210}
             showRangeSlider={false}

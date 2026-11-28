@@ -1,5 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import type { ChannelAnalyticsBundle, LanguageCode, TimezoneMode } from '../../types/analytics';
+import type {
+  CalendarMode,
+  ChannelAnalyticsBundle,
+  LanguageCode,
+  TimezoneMode,
+} from '../../types/analytics';
 import { getTranslations } from '../../i18n/translations';
 import {
   computeFormatInsights,
@@ -13,6 +18,7 @@ import { TelegramTimeChart } from '../charts/TelegramTimeChart';
 
 interface AudienceTabProps {
   lang: LanguageCode;
+  calendarMode: CalendarMode;
   bundle: ChannelAnalyticsBundle;
   timezoneMode: TimezoneMode;
   onChangeTimezoneMode: (mode: TimezoneMode) => void;
@@ -24,6 +30,7 @@ const HOUR_SLOTS = ['00–04', '04–08', '08–12', '12–16', '16–20', '20�
 
 export const AudienceTab: React.FC<AudienceTabProps> = React.memo(({
   lang,
+  calendarMode,
   bundle,
   timezoneMode,
   onChangeTimezoneMode,
@@ -103,7 +110,6 @@ export const AudienceTab: React.FC<AudienceTabProps> = React.memo(({
         <div className="inline-flex items-center gap-1 rounded-lg bg-[#0B0F14] p-1 border border-white/[0.08]">
           {(
             [
-              { id: 'iran', label: t.tzIranLabel },
               { id: 'local', label: t.tzLocalLabel },
               { id: 'utc', label: t.tzUtcLabel },
             ] as const
@@ -285,6 +291,7 @@ export const AudienceTab: React.FC<AudienceTabProps> = React.memo(({
           <TelegramTimeChart
             graph={overview.viewsBySourceGraph}
             lang={lang}
+            calendarMode={calendarMode}
             titleOverride={t.viewsBySourceTitle}
             height={220}
             showRangeSlider={false}

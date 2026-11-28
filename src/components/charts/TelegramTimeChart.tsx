@@ -1,9 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
-import type { LanguageCode, ParsedStatsGraph, StatsSeriesLine } from '../../types/analytics';
+import type {
+  CalendarMode,
+  LanguageCode,
+  ParsedStatsGraph,
+  StatsSeriesLine,
+} from '../../types/analytics';
 import { getTranslations } from '../../i18n/translations';
 import {
   computeAxisTicks,
+  formatCalendarDate,
   formatCompactNumber,
   formatDateKey,
   resolveDualAxisPlan,
@@ -12,6 +18,7 @@ import {
 interface TelegramTimeChartProps {
   graph: ParsedStatsGraph;
   lang?: LanguageCode;
+  calendarMode?: CalendarMode;
   titleOverride?: string;
   subtitle?: string;
   dualAxisHint?: string;
@@ -22,14 +29,13 @@ interface TelegramTimeChartProps {
   compact?: boolean;
 }
 
-const axisDateFormatterCache: Record<LanguageCode, Intl.DateTimeFormat> = {
-  fa: new Intl.DateTimeFormat('fa-IR', { month: 'short', day: 'numeric', timeZone: 'UTC' }),
-  en: new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }),
-};
-
-function formatAxisDate(ts: number, lang: LanguageCode = 'en'): string {
+function formatAxisDate(
+  ts: number,
+  lang: LanguageCode = 'en',
+  calendarMode: CalendarMode = 'gregorian',
+): string {
   if (!Number.isFinite(ts)) return '';
-  return axisDateFormatterCache[lang].format(ts);
+  return formatCalendarDate(ts, lang, calendarMode);
 }
 
 function getContrastTextColor(hexColor: string): string {
@@ -96,6 +102,7 @@ export const TelegramTimeChart: React.FC<TelegramTimeChartProps> = React.memo(
   ({
     graph,
     lang = 'en',
+    calendarMode = 'gregorian',
     titleOverride,
     subtitle,
     dualAxisHint,
@@ -481,12 +488,12 @@ export const TelegramTimeChart: React.FC<TelegramTimeChartProps> = React.memo(
         labels.push({
           globalIdx,
           x: getX(localIdx),
-          label: formatAxisDate(graph.timestamps[globalIdx], lang),
+          label: formatAxisDate(graph.timestamps[globalIdx], lang, calendarMode),
           isSelected: selectedDateKey === dateKey,
         });
       }
       return labels;
-    }, [compact, visibleIndices, graph.timestamps, getX, lang, selectedDateKey]);
+    }, [compact, visibleIndices, graph.timestamps, getX, lang, calendarMode, selectedDateKey]);
 
     const shareDatePills = useMemo(() => {
       if (!onSelectDate) return [];
@@ -502,12 +509,12 @@ export const TelegramTimeChart: React.FC<TelegramTimeChartProps> = React.memo(
         const ts = graph.timestamps[idx];
         pills.push({
           dateKey: formatDateKey(ts),
-          label: formatAxisDate(ts, lang),
+          label: formatAxisDate(ts, lang, calendarMode),
           sharesVal,
         });
       }
       return pills;
-    }, [onSelectDate, graph.series, graph.timestamps, visibleIndices, lang]);
+    }, [onSelectDate, graph.series, graph.timestamps, visibleIndices, lang, calendarMode]);
 
     if (totalPoints === 0) {
       return (
@@ -540,8 +547,10 @@ export const TelegramTimeChart: React.FC<TelegramTimeChartProps> = React.memo(
             {subtitle && <p className="text-xs text-[#7f91a4] mt-0.5">{subtitle}</p>}
           </div>
           <div dir="ltr" className="text-xs text-[#8B9BB0] font-mono-num">
-            {formatAxisDate(graph.timestamps[clampedStart], lang)}
-            {clampedEnd !== clampedStart ? ` — ${formatAxisDate(graph.timestamps[clampedEnd], lang)}` : ''}
+            {formatAxisDate(graph.timestamps[clampedStart], lang, calendarMode)}
+            {clampedEnd !== clampedStart
+              ? ` — ${formatAxisDate(graph.timestamps[clampedEnd], lang, calendarMode)}`
+              : ''}
           </div>
         </div>
 
@@ -555,7 +564,7 @@ export const TelegramTimeChart: React.FC<TelegramTimeChartProps> = React.memo(
         >
           <div className="sr-only" aria-live="polite">
             {activeHoverGlobalIdx !== null
-              ? `${formatAxisDate(graph.timestamps[activeHoverGlobalIdx], lang)}: ${activeSeries
+              ? `${formatAxisDate(graph.timestamps[activeHoverGlobalIdx], lang, calendarMode)}: ${activeSeries
                   .map((s) => `${s.label} ${(s.values[activeHoverGlobalIdx] ?? 0).toLocaleString('en-US')}`)
                   .join(', ')}`
               : ''}
@@ -736,7 +745,7 @@ export const TelegramTimeChart: React.FC<TelegramTimeChartProps> = React.memo(
               style={{ minWidth: 152 }}
             >
               <div className="text-[11px] font-medium text-[#8B9BB0] font-mono-num mb-1">
-                {formatAxisDate(graph.timestamps[activeHoverGlobalIdx], lang)}
+                {formatAxisDate(graph.timestamps[activeHoverGlobalIdx], lang, calendarMode)}
               </div>
               <div className="space-y-1">
                 {activeSeries.map((s) => (
@@ -757,7 +766,7 @@ export const TelegramTimeChart: React.FC<TelegramTimeChartProps> = React.memo(
           <div className="mt-2 pt-2.5 border-t border-white/[0.06] flex flex-wrap sm:flex-nowrap items-center gap-2.5" dir="ltr">
             <span className="text-[11px] text-[#8596AA] whitespace-nowrap">{t.rangeLabel}</span>
             <span className="text-[10px] font-mono-num text-[#8B9BB0] whitespace-nowrap">
-              {formatAxisDate(graph.timestamps[clampedStart], lang)}
+              {formatAxisDate(graph.timestamps[clampedStart], lang, calendarMode)}
             </span>
             <input
               type="range"
@@ -784,7 +793,7 @@ export const TelegramTimeChart: React.FC<TelegramTimeChartProps> = React.memo(
               className="flex-1 min-w-[80px] accent-[#3390ec] h-1 bg-[#111923] rounded-lg cursor-pointer"
             />
             <span className="text-[10px] font-mono-num text-[#8B9BB0] whitespace-nowrap">
-              {formatAxisDate(graph.timestamps[clampedEnd], lang)}
+              {formatAxisDate(graph.timestamps[clampedEnd], lang, calendarMode)}
             </span>
           </div>
         )}

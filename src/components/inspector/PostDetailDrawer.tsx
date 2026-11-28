@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ExternalLink, Layers, RefreshCw, X } from 'lucide-react';
 import type {
+  CalendarMode,
   LanguageCode,
   PostDetailedStats,
   PostMediaPreview,
@@ -8,51 +9,10 @@ import type {
   PublicForwardRecord,
 } from '../../types/analytics';
 import { getTranslations } from '../../i18n/translations';
+import { formatCalendarDate, formatDateKeyDisplay } from '../../utils/analyticsMath';
 import { useDialogAccessibility } from '../../utils/dialogA11y';
 import { TelegramTimeChart } from '../charts/TelegramTimeChart';
 import { PostPreviewCard } from './PostPreviewCard';
-
-const UTC_DATE_TIME_FORMATTERS: Record<LanguageCode, Intl.DateTimeFormat> = {
-  fa: new Intl.DateTimeFormat('fa-IR', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'UTC',
-  }),
-  en: new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'UTC',
-  }),
-};
-
-const UTC_DATE_FORMATTERS: Record<LanguageCode, Intl.DateTimeFormat> = {
-  fa: new Intl.DateTimeFormat('fa-IR', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: 'UTC',
-  }),
-  en: new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: 'UTC',
-  }),
-};
-
-function formatUtcDateTime(ts: number, lang: LanguageCode): string {
-  return UTC_DATE_TIME_FORMATTERS[lang].format(ts);
-}
-
-function formatUtcDate(ts: number, lang: LanguageCode): string {
-  return UTC_DATE_FORMATTERS[lang].format(ts);
-}
 
 function getSafeExternalTelegramUrl(raw?: string): string | null {
   if (!raw) return null;
@@ -71,6 +31,7 @@ const DRAWER_ROW_LIMIT = 40;
 
 interface PostDetailDrawerProps {
   lang: LanguageCode;
+  calendarMode: CalendarMode;
   post: PostRecord | null;
   details: PostDetailedStats | undefined;
   mediaPreview?: PostMediaPreview;
@@ -85,6 +46,7 @@ interface PostDetailDrawerProps {
 
 export const PostDetailDrawer: React.FC<PostDetailDrawerProps> = React.memo(({
   lang,
+  calendarMode,
   post,
   details,
   mediaPreview,
@@ -145,7 +107,12 @@ export const PostDetailDrawer: React.FC<PostDetailDrawerProps> = React.memo(({
               </span>
             </div>
             <div dir="ltr" className="text-xs text-[#8B9BB0] font-mono-num mt-0.5 text-start">
-              #{post.primaryId} · {formatUtcDateTime(post.date, lang)} UTC
+              #{post.primaryId} ·{' '}
+              {formatCalendarDate(post.date, lang, calendarMode, {
+                includeYear: true,
+                includeTime: true,
+              })}{' '}
+              UTC
             </div>
           </div>
 
@@ -318,6 +285,7 @@ export const PostDetailDrawer: React.FC<PostDetailDrawerProps> = React.memo(({
               <TelegramTimeChart
                 graph={details.viewsGraph}
                 lang={lang}
+                calendarMode={calendarMode}
                 titleOverride={t.postTrendTitle}
                 dualAxisHint={t.dualAxisViewsSharesHint}
                 height={196}
@@ -337,14 +305,27 @@ export const PostDetailDrawer: React.FC<PostDetailDrawerProps> = React.memo(({
                 {visibleDailyRows.map((row) => (
                   <div
                     key={row.dateKey}
-                    dir="ltr"
                     className="flex items-center justify-between py-2 text-xs font-mono-num"
                   >
-                    <span className="text-[#8B9BB0]">{row.dateKey}</span>
+                    <span className="text-[#8B9BB0]">
+                      {formatDateKeyDisplay(row.dateKey, lang, calendarMode, true)}
+                    </span>
                     <div className="flex items-center gap-4">
-                      <span className="text-[#4dcd5e]">{row.views.toLocaleString('en-US')} {t.viewsWord}</span>
-                      <span className={row.shares > 0 ? 'text-[#f5a623] font-semibold' : 'text-[#8596AA]'}>
-                        +{row.shares} {t.sharesWord}
+                      <span className="inline-flex items-baseline gap-1 text-[#4dcd5e]">
+                        <span dir="ltr" className="tabular-nums">
+                          {row.views.toLocaleString('en-US')}
+                        </span>
+                        <span>{t.viewsWord}</span>
+                      </span>
+                      <span
+                        className={`inline-flex items-baseline gap-1 ${
+                          row.shares > 0 ? 'text-[#f5a623] font-semibold' : 'text-[#8596AA]'
+                        }`}
+                      >
+                        <span dir="ltr" className="tabular-nums">
+                          +{row.shares}
+                        </span>
+                        <span>{t.sharesWord}</span>
                       </span>
                     </div>
                   </div>
@@ -388,7 +369,8 @@ export const PostDetailDrawer: React.FC<PostDetailDrawerProps> = React.memo(({
                             )}
                           </div>
                           <div dir="ltr" className="text-[11px] text-[#8B9BB0] font-mono-num mt-0.5 text-start">
-                            {formatUtcDate(fwd.date, lang)} · #{fwd.messageId}
+                            {formatCalendarDate(fwd.date, lang, calendarMode, { includeYear: true })} · #
+                            {fwd.messageId}
                           </div>
                         </div>
                         <div dir="ltr" className="flex items-center gap-2 shrink-0 text-xs font-mono-num text-[#4dcd5e]">

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
+  Calendar,
   ExternalLink,
   CheckCircle2,
   ChevronDown,
@@ -17,6 +18,7 @@ import {
 import type {
   ApiCredentials,
   AuthStep,
+  CalendarMode,
   LanguageCode,
   NetworkConfig,
   SessionPersistenceMode,
@@ -29,6 +31,8 @@ import { PasswordField } from '../common/PasswordField';
 interface AuthScreenProps {
   lang: LanguageCode;
   onToggleLang: () => void;
+  calendarMode: CalendarMode;
+  onToggleCalendar: () => void;
   network: NetworkConfig;
   onOpenNetworkModal: () => void;
   apiCreds: ApiCredentials;
@@ -86,6 +90,8 @@ const PREVIEW_DAYS = [
 export const AuthScreen: React.FC<AuthScreenProps> = React.memo(({
   lang,
   onToggleLang,
+  calendarMode,
+  onToggleCalendar,
   network,
   onOpenNetworkModal,
   apiCreds,
@@ -243,6 +249,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = React.memo(({
 
             <button
               type="button"
+              onClick={onToggleCalendar}
+              title={t.calendarLabel}
+              aria-label={`${t.calendarLabel} ${calendarMode === 'jalali' ? t.calJalali : t.calGregorian}`}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#11161D]/80 px-2.5 py-1.5 text-xs font-medium text-[#8B9BB0] hover:text-[#F0F4F8] hover:bg-white/[0.08] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Calendar className="w-3.5 h-3.5 text-[#5EC2F6]" aria-hidden="true" />
+              <span>{calendarMode === 'jalali' ? t.calJalali : t.calGregorian}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={onToggleLang}
               className="rounded-lg border border-white/10 bg-[#11161D]/80 px-3 py-1.5 text-xs font-medium text-[#F0F4F8] hover:bg-white/[0.08] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
@@ -302,11 +319,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = React.memo(({
                   {t.previewCard.previewChannel} ({activePreviewLabel})
                 </span>
                 <div className="flex items-center gap-3">
-                  <span className="text-[#22C55E]">
-                    {activePreview.totalViews.toLocaleString('en-US')} {t.viewsWord}
+                  <span className="inline-flex items-baseline gap-1 text-[#22C55E]">
+                    <span dir="ltr" className="tabular-nums">
+                      {activePreview.totalViews.toLocaleString('en-US')}
+                    </span>
+                    <span>{t.viewsWord}</span>
                   </span>
-                  <span className="text-[#F59E0B] font-semibold">
-                    +{activePreview.totalShares} {t.sharesWord}
+                  <span className="inline-flex items-baseline gap-1 text-[#F59E0B] font-semibold">
+                    <span dir="ltr" className="tabular-nums">
+                      +{activePreview.totalShares}
+                    </span>
+                    <span>{t.sharesWord}</span>
                   </span>
                 </div>
               </div>
@@ -340,11 +363,26 @@ export const AuthScreen: React.FC<AuthScreenProps> = React.memo(({
                     </div>
 
                     <div className="text-end font-mono-num shrink-0">
-                      <div className="text-[#F59E0B] font-semibold">
-                        +{row.shares} {t.previewCard.previewShortShares}
+                      <div className="inline-flex items-baseline gap-1 text-[#F59E0B] font-semibold">
+                        <span dir="ltr" className="tabular-nums">
+                          +{row.shares}
+                        </span>
+                        <span>{t.previewCard.previewShortShares}</span>
                       </div>
-                      <div className="text-[11px] text-[#8596AA]">
-                        {t.publicShort} {row.pub} / {t.privateShort} {row.priv}
+                      <div className="flex items-center justify-end gap-1.5 text-[11px] text-[#8596AA]">
+                        <span className="inline-flex items-baseline gap-1">
+                          <span>{t.publicShort}</span>
+                          <span dir="ltr" className="tabular-nums">
+                            {row.pub}
+                          </span>
+                        </span>
+                        <span aria-hidden="true">/</span>
+                        <span className="inline-flex items-baseline gap-1">
+                          <span>{t.privateShort}</span>
+                          <span dir="ltr" className="tabular-nums">
+                            {row.priv}
+                          </span>
+                        </span>
                       </div>
                     </div>
                   </div>

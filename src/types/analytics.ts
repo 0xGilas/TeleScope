@@ -1,7 +1,8 @@
 export type LanguageCode = 'fa' | 'en';
 
 export type NetworkMode = 'direct' | 'socks5-bridge' | 'cf-relay';
-export type TimezoneMode = 'iran' | 'local' | 'utc';
+export type TimezoneMode = 'local' | 'utc';
+export type CalendarMode = 'jalali' | 'gregorian';
 
 export interface Socks5BridgeConfig {
   bridgeUrl: string;

@@ -1,12 +1,17 @@
 import React, { useRef, useState } from 'react';
 import { Camera, Download, FileSpreadsheet, Loader2, Lock, Trash2, Upload, X } from 'lucide-react';
 import type {
+  CalendarMode,
   ChannelAnalyticsBundle,
   ChannelSnapshot,
   LanguageCode,
 } from '../../types/analytics';
 import { getTranslations } from '../../i18n/translations';
-import { buildSnapshotFromPosts, exportPostsToCsv } from '../../utils/analyticsMath';
+import {
+  buildSnapshotFromPosts,
+  exportPostsToCsv,
+  formatCalendarDate,
+} from '../../utils/analyticsMath';
 import { MIN_VAULT_PIN_LENGTH, normalizePinDigits, VaultError } from '../../utils/cryptoVault';
 import { useDialogAccessibility } from '../../utils/dialogA11y';
 import { PasswordField } from '../common/PasswordField';
@@ -14,6 +19,7 @@ import { PasswordField } from '../common/PasswordField';
 interface SnapshotModalProps {
   open: boolean;
   lang: LanguageCode;
+  calendarMode: CalendarMode;
   bundle: ChannelAnalyticsBundle | null;
   isSampleMode: boolean;
   onClose: () => void;
@@ -38,6 +44,7 @@ function triggerDownload(filename: string, content: string, mime: string) {
 export const SnapshotModal: React.FC<SnapshotModalProps> = ({
   open,
   lang,
+  calendarMode,
   bundle,
   isSampleMode,
   onClose,
@@ -188,8 +195,9 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
             <div className="text-xs text-[#8B9BB0] font-mono-num pb-2 border-b border-white/[0.06]">
               {t.lastBaselineLabel}:{' '}
               <span dir="ltr" className="text-[#F0F4F8]">
-                {new Date(bundle.lastSnapshotAt).toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US', {
-                  timeZone: 'UTC',
+                {formatCalendarDate(bundle.lastSnapshotAt, lang, calendarMode, {
+                  includeYear: true,
+                  includeTime: true,
                 })}{' '}
                 UTC
               </span>

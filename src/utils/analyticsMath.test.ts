@@ -8,11 +8,15 @@ import {
   computeEvergreenRatio,
   computeSnapshotDeltas,
   computeWeekdayHourMatrix,
+  detectDefaultLanguageFromTimezone,
   exportPostsToCsv,
   extractDailyActivityFromGraph,
+  formatCalendarDate,
+  formatDateKeyDisplay,
   formatFileSize,
   formatMediaDuration,
   getPostDisplayTitle,
+  getTimezoneOffsetMinutes,
   groupAlbumPosts,
   parseTelegramStatsGraph,
   resolveDualAxisPlan,
@@ -731,4 +735,29 @@ test('attributeDateFromMessageStats indexes >16 dailyBreakdown entries and compu
   const cell = matrix.find((c) => c.weekday === 5 && c.hourBlock === 0);
   assert.equal(cell?.postCount, 1);
   assert.equal(cell?.avgViews, 180);
+});
+
+test('detectDefaultLanguageFromTimezone, getTimezoneOffsetMinutes, and calendar formatters behave as expected', () => {
+  assert.equal(detectDefaultLanguageFromTimezone('Asia/Tehran'), 'fa');
+  assert.equal(detectDefaultLanguageFromTimezone('Asia/Kabul'), 'fa');
+  assert.equal(detectDefaultLanguageFromTimezone('Asia/Dushanbe'), 'fa');
+  assert.equal(detectDefaultLanguageFromTimezone('Europe/London'), 'en');
+  assert.equal(detectDefaultLanguageFromTimezone('America/New_York'), 'en');
+
+  assert.equal(getTimezoneOffsetMinutes('utc'), 0);
+  assert.equal(getTimezoneOffsetMinutes('local'), -new Date().getTimezoneOffset());
+
+  const ts = Date.UTC(2026, 10, 25, 12, 0);
+  const faGreg = formatCalendarDate(ts, 'fa', 'gregorian', { includeYear: true });
+  const faJalali = formatCalendarDate(ts, 'fa', 'jalali', { includeYear: true });
+  const enGreg = formatCalendarDate(ts, 'en', 'gregorian', { includeYear: true });
+  const enJalali = formatCalendarDate(ts, 'en', 'jalali', { includeYear: true });
+
+  assert.ok(faGreg.includes('۲۰۲۶'));
+  assert.ok(faJalali.includes('۱۴۰۵'));
+  assert.ok(enGreg.includes('2026'));
+  assert.ok(enJalali.includes('1405'));
+
+  assert.equal(formatDateKeyDisplay('2026-11-25', 'en', 'gregorian', true), enGreg);
+  assert.equal(formatDateKeyDisplay('2026-11-25', 'fa', 'jalali', true), faJalali);
 });
