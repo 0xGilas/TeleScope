@@ -518,6 +518,38 @@ function extractMessageMediaMeta(msg: Message): PostMediaMeta | undefined {
   }
 }
 
+async function buildUserSummary(
+  client: TelegramClient,
+  user: {
+    id: number;
+    firstName: string;
+    lastName?: string | null;
+    username?: string | null;
+    phoneNumber?: string | null;
+    photo?: ChatPhoto | null;
+  },
+): Promise<TelegramUserSummary> {
+  let avatarUrl: string | undefined;
+  if (user.photo) {
+    try {
+      const bytes = await client.downloadAsBuffer(user.photo.small);
+      avatarUrl = uint8ToDataUrl(bytes);
+    } catch {
+      if (user.photo.thumb) {
+        avatarUrl = uint8ToDataUrl(user.photo.thumb);
+      }
+    }
+  }
+  return {
+    id: user.id,
+    firstName: user.firstName,
+    lastName: user.lastName ?? undefined,
+    username: user.username ?? undefined,
+    phone: user.phoneNumber ?? undefined,
+    avatarUrl,
+  };
+}
+
 async function downloadChannelSmallAvatar(
   client: TelegramClient,
   channelId: number,
@@ -863,13 +895,7 @@ async function ensureClientInitialized(
       await tgClient.notifyLoggedIn(me.raw);
       return {
         authorized: true,
-        user: {
-          id: me.id,
-          firstName: me.firstName,
-          lastName: me.lastName ?? undefined,
-          username: me.username ?? undefined,
-          phone: me.phoneNumber ?? undefined,
-        },
+        user: await buildUserSummary(tgClient, me),
       };
     } catch (err) {
       if (
@@ -954,13 +980,7 @@ async function handleCommand(cmd: WorkerCommand): Promise<unknown> {
           },
         });
 
-        const summary: TelegramUserSummary = {
-          id: user.id,
-          firstName: user.firstName,
-          lastName: user.lastName ?? undefined,
-          username: user.username ?? undefined,
-          phone: user.phoneNumber ?? undefined,
-        };
+        const summary = await buildUserSummary(tgClient, user);
         const attempt = pendingQrPasswordAttempt;
         clearQrPasswordState();
         attempt?.resolve({ status: 'authorized', user: summary });
@@ -980,13 +1000,7 @@ async function handleCommand(cmd: WorkerCommand): Promise<unknown> {
       if (!tgClient) throw new Error('Client not initialized');
       const sent = await tgClient.sendCode({ phone: cmd.phone });
       if ('id' in sent) {
-        const summary: TelegramUserSummary = {
-          id: sent.id,
-          firstName: sent.firstName,
-          lastName: sent.lastName ?? undefined,
-          username: sent.username ?? undefined,
-          phone: sent.phoneNumber ?? undefined,
-        };
+        const summary = await buildUserSummary(tgClient, sent);
         postWorkerEvent({ type: 'authorized', user: summary });
         return { alreadyAuthorized: true, user: summary };
       }
@@ -1005,13 +1019,7 @@ async function handleCommand(cmd: WorkerCommand): Promise<unknown> {
           phoneCodeHash: cmd.phoneCodeHash,
           phoneCode: cmd.code,
         });
-        const summary: TelegramUserSummary = {
-          id: user.id,
-          firstName: user.firstName,
-          lastName: user.lastName ?? undefined,
-          username: user.username ?? undefined,
-          phone: user.phoneNumber ?? undefined,
-        };
+        const summary = await buildUserSummary(tgClient, user);
         postWorkerEvent({ type: 'authorized', user: summary });
         return { status: 'authorized', user: summary };
       } catch (err) {
@@ -1034,13 +1042,7 @@ async function handleCommand(cmd: WorkerCommand): Promise<unknown> {
         });
       }
       const user = await tgClient.checkPassword(cmd.password);
-      const summary: TelegramUserSummary = {
-        id: user.id,
-        firstName: user.firstName,
-        lastName: user.lastName ?? undefined,
-        username: user.username ?? undefined,
-        phone: user.phoneNumber ?? undefined,
-      };
+      const summary = await buildUserSummary(tgClient, user);
       postWorkerEvent({ type: 'authorized', user: summary });
       return { status: 'authorized', user: summary };
     }

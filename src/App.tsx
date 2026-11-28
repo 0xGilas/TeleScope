@@ -16,6 +16,8 @@ import type {
   PublicForwardRecord,
   RawChannelMessage,
   SessionPersistenceMode,
+  StoredVaultAccount,
+  TelegramUserSummary,
   TimezoneMode,
 } from './types/analytics';
 import { getTranslations } from './i18n/translations';
@@ -281,6 +283,14 @@ export function App() {
 
   // App workspace state
   const [isSampleMode, setIsSampleMode] = useState<boolean>(false);
+  const [currentUser, setCurrentUser] = useState<TelegramUserSummary | null>(null);
+  const currentUserRef = useRef<TelegramUserSummary | null>(null);
+  currentUserRef.current = currentUser;
+  const [accounts, setAccounts] = useState<StoredVaultAccount[]>([]);
+  const accountsRef = useRef<StoredVaultAccount[]>([]);
+  accountsRef.current = accounts;
+  const [addingAccount, setAddingAccount] = useState(false);
+  const [switchingAccount, setSwitchingAccount] = useState(false);
   const [channels, setChannels] = useState<ChannelSummary[]>([]);
   const [bundlesByChannel, setBundlesByChannel] = useState<Record<number, ChannelAnalyticsBundle>>({});
   const bundlesByChannelRef = useRef(bundlesByChannel);
@@ -392,37 +402,77 @@ export function App() {
     }
   }, [enterSampleMode]);
 
-  const persistSessionIfConsented = useCallback(async () => {
-    const current = persistenceRef.current;
-    if (current.mode !== 'vault') return;
-    try {
-      const { sessionString } = await telegramBridge.exportSession();
-      const meta = await saveEncryptedSessionBundle(
-        {
-          sessionString,
-          apiCreds: apiCredsRef.current,
-          network: networkRef.current,
-        },
-        current.pin,
-      );
-      setSavedSessionMeta({ exists: true, hasPin: meta.hasPin });
-    } catch (err) {
-      if (err instanceof VaultError) {
-        if (err.code === 'PIN_TOO_SHORT') {
-          setLiveError(t.errPinTooShort);
-          return;
+  const upsertAccountInMemory = useCallback(
+    (
+      user: TelegramUserSummary,
+      sessionString: string,
+      creds: ApiCredentials,
+      net: NetworkConfig,
+    ): StoredVaultAccount[] => {
+      const nextEntry: StoredVaultAccount = {
+        id: user.id,
+        user,
+        sessionString,
+        apiCreds: creds,
+        network: net,
+        addedAt: Date.now(),
+      };
+      const existing = accountsRef.current;
+      const idx = existing.findIndex((a) => a.id === user.id);
+      const nextList =
+        idx >= 0
+          ? existing.map((a, i) => (i === idx ? nextEntry : a))
+          : [...existing, nextEntry];
+      accountsRef.current = nextList;
+      setAccounts(nextList);
+      return nextList;
+    },
+    [],
+  );
+
+  const persistSessionIfConsented = useCallback(
+    async (userOverride?: TelegramUserSummary) => {
+      const current = persistenceRef.current;
+      try {
+        const { sessionString } = await telegramBridge.exportSession();
+        const activeUser = userOverride ?? currentUserRef.current;
+        const nextAccounts = activeUser
+          ? upsertAccountInMemory(activeUser, sessionString, apiCredsRef.current, networkRef.current)
+          : accountsRef.current;
+
+        if (current.mode !== 'vault') return;
+
+        const meta = await saveEncryptedSessionBundle(
+          {
+            sessionString,
+            apiCreds: apiCredsRef.current,
+            network: networkRef.current,
+            accounts: nextAccounts,
+            activeAccountId: activeUser?.id,
+          },
+          current.pin,
+        );
+        setSavedSessionMeta({ exists: true, hasPin: meta.hasPin });
+      } catch (err) {
+        if (current.mode !== 'vault') return;
+        if (err instanceof VaultError) {
+          if (err.code === 'PIN_TOO_SHORT') {
+            setLiveError(t.errPinTooShort);
+            return;
+          }
+          if (err.code === 'PIN_TOO_WEAK') {
+            setLiveError(t.errPinTooWeak);
+            return;
+          }
         }
-        if (err.code === 'PIN_TOO_WEAK') {
-          setLiveError(t.errPinTooWeak);
-          return;
-        }
+        setLiveError(err instanceof Error ? err.message : t.errVaultSaveFailed);
+      } finally {
+        persistenceRef.current = { ...persistenceRef.current, pin: '' };
+        setVaultPin('');
       }
-      setLiveError(err instanceof Error ? err.message : t.errVaultSaveFailed);
-    } finally {
-      persistenceRef.current = { ...persistenceRef.current, pin: '' };
-      setVaultPin('');
-    }
-  }, [t.errPinTooShort, t.errPinTooWeak, t.errVaultSaveFailed]);
+    },
+    [upsertAccountInMemory, t.errPinTooShort, t.errPinTooWeak, t.errVaultSaveFailed],
+  );
 
   const loadLiveChannelBundle = useCallback(
     async (channelId: number, maxMessages = SMART_INITIAL_HISTORY_LIMIT) => {
@@ -551,12 +601,17 @@ export function App() {
   }, [t.errLoadChannel]);
 
   const handleAuthorized = useCallback(
-    async (options?: { skipPersist?: boolean }) => {
+    async (options?: { skipPersist?: boolean; user?: TelegramUserSummary }) => {
+      setAddingAccount(false);
       setAuthStep('authorized');
       setAuthError(null);
       setLiveError(null);
+      if (options?.user) {
+        setCurrentUser(options.user);
+        currentUserRef.current = options.user;
+      }
       if (!options?.skipPersist) {
-        await persistSessionIfConsented();
+        await persistSessionIfConsented(options?.user);
       }
       try {
         const chList = await telegramBridge.getChannels();
@@ -564,6 +619,8 @@ export function App() {
         if (chList.length > 0) {
           setActiveChannelId(chList[0].id);
           await loadLiveChannelBundle(chList[0].id, SMART_INITIAL_HISTORY_LIMIT);
+        } else {
+          setActiveChannelId(null);
         }
       } catch (err) {
         setLiveError(err instanceof Error ? err.message : t.errLoadChannel);
@@ -594,12 +651,12 @@ export function App() {
         qrSessionRef.current.rejectReady = null;
         resolveReady?.();
       },
-      onAuthorized: () => {
+      onAuthorized: (user) => {
         const resolveReady = qrSessionRef.current.resolveReady;
         qrSessionRef.current.resolveReady = null;
         qrSessionRef.current.rejectReady = null;
         resolveReady?.();
-        handleAuthorized();
+        handleAuthorized({ user });
       },
       onScanProgress: (_chId, count) => {
         setScanProgressCount(count);
@@ -748,7 +805,7 @@ export function App() {
       await telegramBridge.init(creds, networkRef.current);
       const res = await telegramBridge.sendCode(phone.trim());
       if (res.alreadyAuthorized) {
-        await handleAuthorized();
+        await handleAuthorized({ user: res.user });
       } else {
         setPhoneState({ phone: phone.trim(), phoneCodeHash: res.phoneCodeHash });
         setAuthStep('code_sent');
@@ -793,10 +850,15 @@ export function App() {
       const meta = await getSavedSessionMeta();
       const bundle = await loadEncryptedSessionBundle(pin);
 
+      const vaultAccounts = bundle.accounts && bundle.accounts.length > 0 ? bundle.accounts : [];
+      const activeSaved =
+        vaultAccounts.find((a) => a.id === bundle.activeAccountId) ?? vaultAccounts[0];
+
       // Automatically restore API credentials & network from the encrypted vault if needed
       let effectiveCreds: ApiCredentials = apiCredsRef.current;
-      if (!isValidApiCreds(effectiveCreds) && isValidApiCreds(bundle.apiCreds)) {
-        effectiveCreds = bundle.apiCreds;
+      const sourceCreds = activeSaved?.apiCreds ?? bundle.apiCreds;
+      if (!isValidApiCreds(effectiveCreds) && isValidApiCreds(sourceCreds)) {
+        effectiveCreds = sourceCreds;
         setApiCreds(effectiveCreds);
         apiCredsRef.current = effectiveCreds;
         if (!meta.hasPin) {
@@ -810,19 +872,30 @@ export function App() {
       }
 
       let effectiveNetwork = networkRef.current;
-      if (bundle.network && effectiveNetwork.mode === 'direct' && bundle.network.mode !== 'direct') {
-        effectiveNetwork = bundle.network;
+      const sourceNetwork = activeSaved?.network ?? bundle.network;
+      if (sourceNetwork && effectiveNetwork.mode === 'direct' && sourceNetwork.mode !== 'direct') {
+        effectiveNetwork = sourceNetwork;
         setNetwork(effectiveNetwork);
         networkRef.current = effectiveNetwork;
         saveNetworkConfig(effectiveNetwork).catch(() => {});
       }
 
-      const res = await telegramBridge.init(effectiveCreds, effectiveNetwork, bundle.sessionString);
+      const targetSession = activeSaved?.sessionString ?? bundle.sessionString;
+      const res = await telegramBridge.init(effectiveCreds, effectiveNetwork, targetSession);
       if (res.authorized) {
+        if (vaultAccounts.length > 0) {
+          const refreshed = res.user
+            ? vaultAccounts.map((a) => (a.id === res.user!.id ? { ...a, user: res.user! } : a))
+            : vaultAccounts;
+          accountsRef.current = refreshed;
+          setAccounts(refreshed);
+        } else if (res.user) {
+          upsertAccountInMemory(res.user, targetSession, effectiveCreds, effectiveNetwork);
+        }
         persistenceRef.current = { mode: 'vault', pin: '' };
         setPersistenceMode('vault');
         setVaultPin('');
-        await handleAuthorized({ skipPersist: true });
+        await handleAuthorized({ skipPersist: true, user: res.user ?? activeSaved?.user });
       } else {
         setAuthStep('idle');
         setAuthError(
@@ -880,11 +953,17 @@ export function App() {
   const handleSaveSessionToVault = useCallback(async (pin: string) => {
     try {
       const { sessionString } = await telegramBridge.exportSession();
+      const activeUser = currentUserRef.current;
+      const nextAccounts = activeUser
+        ? upsertAccountInMemory(activeUser, sessionString, apiCredsRef.current, networkRef.current)
+        : accountsRef.current;
       const meta = await saveEncryptedSessionBundle(
         {
           sessionString,
           apiCreds: apiCredsRef.current,
           network: networkRef.current,
+          accounts: nextAccounts,
+          activeAccountId: activeUser?.id,
         },
         pin,
       );
@@ -929,6 +1008,12 @@ export function App() {
     persistenceRef.current = { mode: 'ephemeral', pin: '' };
     setApiCreds(DEFAULT_API_CREDS);
     apiCredsRef.current = DEFAULT_API_CREDS;
+    setAccounts([]);
+    accountsRef.current = [];
+    setCurrentUser(null);
+    currentUserRef.current = null;
+    setAddingAccount(false);
+    setSwitchingAccount(false);
     setChannels([]);
     setBundlesByChannel({});
     rawMessagesByChannelRef.current = {};
@@ -968,6 +1053,12 @@ export function App() {
     setPersistenceMode('ephemeral');
     persistenceRef.current = { mode: 'ephemeral', pin: '' };
     setIsSampleMode(false);
+    setAccounts([]);
+    accountsRef.current = [];
+    setCurrentUser(null);
+    currentUserRef.current = null;
+    setAddingAccount(false);
+    setSwitchingAccount(false);
     setChannels([]);
     setBundlesByChannel({});
     rawMessagesByChannelRef.current = {};
@@ -1389,6 +1480,115 @@ export function App() {
     persistenceRef.current = { mode: 'ephemeral', pin: '' };
   }, []);
 
+  const handleSwitchAccount = useCallback(
+    async (accountId: number) => {
+      const target = accountsRef.current.find((a) => a.id === accountId);
+      if (!target || target.id === currentUserRef.current?.id || switchingAccount) return;
+      setSwitchingAccount(true);
+      setLiveError(null);
+      channelSyncReqIdRef.current += 1;
+      try {
+        await telegramBridge.abortChannelSync().catch(() => {});
+        const creds = target.apiCreds && isValidApiCreds(target.apiCreds) ? target.apiCreds : apiCredsRef.current;
+        const net = target.network ?? networkRef.current;
+        const res = await telegramBridge.init(creds, net, target.sessionString);
+        if (!res.authorized) {
+          setLiveError(res.reason ? `${t.vaultRevokedError} (${res.reason})` : t.vaultRevokedError);
+          return;
+        }
+        setApiCreds(creds);
+        apiCredsRef.current = creds;
+        setNetwork(net);
+        networkRef.current = net;
+        setChannels([]);
+        setBundlesByChannel({});
+        rawMessagesByChannelRef.current = {};
+        setMediaPreviewsByPost({});
+        setSelectedPostKey(null);
+        setSelectedDateKey(null);
+        const activeUser = res.user ?? target.user;
+        upsertAccountInMemory(activeUser, target.sessionString, creds, net);
+        await handleAuthorized({ skipPersist: true, user: activeUser });
+      } catch (err) {
+        setLiveError(err instanceof Error ? err.message : t.errReconnectFailed);
+      } finally {
+        setSwitchingAccount(false);
+      }
+    },
+    [switchingAccount, handleAuthorized, upsertAccountInMemory, t.vaultRevokedError, t.errReconnectFailed],
+  );
+
+  const handleStartAddAccount = useCallback(async () => {
+    if (isSampleMode) return;
+    channelSyncReqIdRef.current += 1;
+    await telegramBridge.abortChannelSync().catch(() => {});
+    telegramBridge.terminateOnly();
+    setAddingAccount(true);
+    setAuthStep('idle');
+    setAuthError(null);
+    setQrUrl(null);
+    setQrExpiresAt(null);
+  }, [isSampleMode]);
+
+  const handleCancelAddAccount = useCallback(async () => {
+    setAddingAccount(false);
+    const active = currentUserRef.current;
+    const saved = active ? accountsRef.current.find((a) => a.id === active.id) : accountsRef.current[0];
+    if (!saved) {
+      setAuthStep('idle');
+      return;
+    }
+    setSwitchingAccount(true);
+    try {
+      const creds = saved.apiCreds && isValidApiCreds(saved.apiCreds) ? saved.apiCreds : apiCredsRef.current;
+      const net = saved.network ?? networkRef.current;
+      const res = await telegramBridge.init(creds, net, saved.sessionString);
+      if (res.authorized) {
+        await handleAuthorized({ skipPersist: true, user: res.user ?? saved.user });
+      } else {
+        setAuthStep('idle');
+      }
+    } catch {
+      setAuthStep('idle');
+    } finally {
+      setSwitchingAccount(false);
+    }
+  }, [handleAuthorized]);
+
+  const handleRemoveAccount = useCallback(
+    async (accountId: number) => {
+      const remaining = accountsRef.current.filter((a) => a.id !== accountId);
+      accountsRef.current = remaining;
+      setAccounts(remaining);
+
+      if (persistenceRef.current.mode === 'vault' && !savedSessionMeta.hasPin) {
+        if (remaining.length === 0) {
+          await clearSavedSession();
+          setSavedSessionMeta({ exists: false, hasPin: false });
+        } else {
+          const head = remaining[0];
+          await saveEncryptedSessionBundle({
+            sessionString: head.sessionString,
+            apiCreds: head.apiCreds,
+            network: head.network,
+            accounts: remaining,
+            activeAccountId:
+              currentUserRef.current?.id === accountId ? head.id : currentUserRef.current?.id,
+          }).catch(() => {});
+        }
+      }
+
+      if (currentUserRef.current?.id === accountId) {
+        if (remaining.length > 0) {
+          await handleSwitchAccount(remaining[0].id);
+        } else {
+          await handleLogout();
+        }
+      }
+    },
+    [savedSessionMeta.hasPin, handleSwitchAccount, handleLogout],
+  );
+
   const handleToggleLang = useCallback(() => {
     setLang((l) => (l === 'fa' ? 'en' : 'fa'));
   }, []);
@@ -1498,6 +1698,7 @@ export function App() {
             telegramBridge.abortQr().catch(() => {});
           }}
           onEnterSampleMode={enterSampleMode}
+          onCancelAddAccount={addingAccount && accounts.length > 0 ? handleCancelAddAccount : undefined}
         />
 
         {networkModalOpen && (
@@ -1528,6 +1729,12 @@ export function App() {
         channels={channels}
         activeChannelId={activeChannelId}
         onSelectChannel={handleSelectChannel}
+        currentUser={currentUser}
+        accounts={accounts}
+        switchingAccount={switchingAccount}
+        onSwitchAccount={handleSwitchAccount}
+        onAddAccount={handleStartAddAccount}
+        onRemoveAccount={handleRemoveAccount}
         isSampleMode={isSampleMode}
         persistenceMode={persistenceMode}
         onToggleLang={handleToggleLang}

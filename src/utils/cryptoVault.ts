@@ -4,6 +4,7 @@ import type {
   DailyDeltaRecord,
   NetworkConfig,
   PostDetailedStats,
+  StoredVaultAccount,
 } from '../types/analytics';
 
 const DB_NAME = 'tg_pulse_vault_v1';
@@ -43,6 +44,8 @@ export interface VaultSecretBundle {
   sessionString: string;
   apiCreds?: ApiCredentials;
   network?: NetworkConfig;
+  accounts?: StoredVaultAccount[];
+  activeAccountId?: number;
 }
 
 export interface EncryptedPayload {
@@ -209,12 +212,17 @@ export function parseDecryptedVaultSecret(plaintext: string): VaultSecretBundle 
         sessionString?: string;
         apiCreds?: ApiCredentials;
         network?: NetworkConfig;
+        accounts?: StoredVaultAccount[];
+        activeAccountId?: number;
       };
       if (typeof parsed.sessionString === 'string' && parsed.sessionString.length > 0) {
         return {
           sessionString: parsed.sessionString,
           apiCreds: parsed.apiCreds,
           network: parsed.network,
+          accounts: Array.isArray(parsed.accounts) ? parsed.accounts : undefined,
+          activeAccountId:
+            typeof parsed.activeAccountId === 'number' ? parsed.activeAccountId : undefined,
         };
       }
     } catch {
@@ -260,6 +268,8 @@ export async function encryptVaultBundle(
     sessionString: bundle.sessionString,
     apiCreds: bundle.apiCreds,
     network: bundle.network,
+    accounts: bundle.accounts,
+    activeAccountId: bundle.activeAccountId,
   });
   const encoded = new TextEncoder().encode(envelope);
   const encrypted = await subtle.encrypt({ name: 'AES-GCM', iv }, key, encoded);

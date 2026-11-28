@@ -54,6 +54,7 @@ interface AuthScreenProps {
   onCheckPassword: (password: string) => Promise<void>;
   onResetAuth: () => void;
   onEnterSampleMode: () => void;
+  onCancelAddAccount?: () => void;
 }
 
 const PREVIEW_DAYS = [
@@ -113,6 +114,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = React.memo(({
   onCheckPassword,
   onResetAuth,
   onEnterSampleMode,
+  onCancelAddAccount,
 }) => {
   const t = getTranslations(lang);
   const [loginMethod, setLoginMethod] = useState<'qr' | 'phone'>('qr');
@@ -423,10 +425,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = React.memo(({
           </div>
 
           {/* Column 2: Focused Telegram Sign-In Console */}
-          <div className="lg:col-span-5 order-1 lg:order-2 w-full max-w-[460px] mx-auto lg:ms-auto">
+          <div className="lg:col-span-5 order-1 lg:order-2 w-full max-w-[460px] mx-auto lg:ms-auto space-y-2.5">
+            {onCancelAddAccount && (
+              <button
+                type="button"
+                onClick={onCancelAddAccount}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-[#11161D]/90 px-3 py-1.5 text-xs font-medium text-[#5EC2F6] hover:bg-white/[0.08] transition-colors cursor-pointer"
+              >
+                <ArrowRight className="w-3.5 h-3.5 ltr:rotate-180" aria-hidden="true" />
+                <span>{t.backToAccountBtn}</span>
+              </button>
+            )}
             <div className="tg-panel rounded-xl overflow-hidden divide-y divide-white/[0.07]">
               {/* Saved Encrypted Session Unlock Panel */}
-              {savedSessionMeta.exists && authStep === 'idle' && (
+              {savedSessionMeta.exists && authStep === 'idle' && !onCancelAddAccount && (
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();

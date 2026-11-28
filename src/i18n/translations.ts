@@ -110,6 +110,13 @@ export const translations = {
 
     // Sidebar & Header
     channelsHeader: 'کانال‌های تحت مدیریت',
+    activeAccountBadge: 'اکانت فعال',
+    switchAccountLabel: 'تغییر یا مدیریت اکانت',
+    addAccountBtn: 'افزودن اکانت جدید',
+    removeAccountBtn: 'حذف اکانت',
+    backToAccountBtn: 'بازگشت به اکانت قبلی',
+    switchingAccountText: 'در حال تغییر اکانت...',
+    savedAccountsCount: (count: number): string => `${count} اکانت`,
     noChannels: 'کانالی یافت نشد',
     syncNowBtn: 'همگام‌سازی کانال',
     syncingText: 'در حال اسکن...',
@@ -464,6 +471,13 @@ export const translations = {
 
     // Sidebar & Header
     channelsHeader: 'Managed Channels',
+    activeAccountBadge: 'Active Account',
+    switchAccountLabel: 'Switch or manage accounts',
+    addAccountBtn: 'Add another account',
+    removeAccountBtn: 'Remove account',
+    backToAccountBtn: 'Back to active account',
+    switchingAccountText: 'Switching account...',
+    savedAccountsCount: (count: number): string => `${count} accounts`,
     noChannels: 'No channels found',
     syncNowBtn: 'Sync Channel',
     syncingText: 'Syncing...',

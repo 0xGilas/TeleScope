@@ -1,16 +1,34 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Calendar, Lock, LogOut, Radio, Search, Shield, X } from 'lucide-react';
+import {
+  Calendar,
+  Check,
+  ChevronDown,
+  Lock,
+  LogOut,
+  Plus,
+  Radio,
+  Search,
+  Shield,
+  Trash2,
+  X,
+} from 'lucide-react';
 import type {
   CalendarMode,
   ChannelSummary,
   LanguageCode,
   SessionPersistenceMode,
+  TelegramUserSummary,
 } from '../../types/analytics';
 import { getTranslations } from '../../i18n/translations';
 import { formatCompactNumber } from '../../utils/analyticsMath';
 import { useDialogAccessibility } from '../../utils/dialogA11y';
 import { BrandLogo } from '../common/BrandLogo';
 import { ChannelAvatar } from '../common/ChannelAvatar';
+
+export interface SidebarAccountItem {
+  id: number;
+  user: TelegramUserSummary;
+}
 
 interface SidebarProps {
   lang: LanguageCode;
@@ -19,6 +37,12 @@ interface SidebarProps {
   channels: ChannelSummary[];
   activeChannelId: number | null;
   onSelectChannel: (channelId: number) => void;
+  currentUser: TelegramUserSummary | null;
+  accounts: SidebarAccountItem[];
+  switchingAccount?: boolean;
+  onSwitchAccount?: (accountId: number) => void;
+  onAddAccount?: () => void;
+  onRemoveAccount?: (accountId: number) => void;
   isSampleMode: boolean;
   persistenceMode: SessionPersistenceMode;
   onToggleLang: () => void;
@@ -29,6 +53,25 @@ interface SidebarProps {
   onCloseMobile: () => void;
 }
 
+function getAccountDisplayName(user: TelegramUserSummary): string {
+  const full = [user.firstName, user.lastName].filter(Boolean).join(' ').trim();
+  return full || user.username || `#${user.id}`;
+}
+
+function getAccountInitials(user: TelegramUserSummary): string {
+  const name = getAccountDisplayName(user);
+  const parts = name.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase();
+  }
+  return name.slice(0, 2).toUpperCase();
+}
+
+const ACCOUNT_COLORS = ['#2AABEE', '#22C55E', '#F59E0B', '#A855F7', '#EC4899', '#14B8A6'];
+function getAccountColor(id: number): string {
+  return ACCOUNT_COLORS[Math.abs(id) % ACCOUNT_COLORS.length];
+}
+
 export const Sidebar: React.FC<SidebarProps> = React.memo(({
   lang,
   calendarMode,
@@ -36,6 +79,12 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   channels,
   activeChannelId,
   onSelectChannel,
+  currentUser,
+  accounts,
+  switchingAccount = false,
+  onSwitchAccount,
+  onAddAccount,
+  onRemoveAccount,
   isSampleMode,
   persistenceMode,
   onToggleLang,
@@ -49,6 +98,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   const mobileAsideRef = useRef<HTMLElement | null>(null);
   const [channelQuery, setChannelQuery] = useState('');
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const [accountsMenuOpen, setAccountsMenuOpen] = useState(false);
 
   useDialogAccessibility(mobileOpen, mobileAsideRef);
 
@@ -89,6 +139,142 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
           </button>
         </div>
       </div>
+
+      {/* Active Account Profile & Multi-Account Switcher */}
+      {!isSampleMode && currentUser && (
+        <div className="border-b border-white/[0.08] bg-[#0B0F14]/85">
+          <button
+            type="button"
+            disabled={switchingAccount}
+            aria-expanded={accountsMenuOpen}
+            aria-label={t.switchAccountLabel}
+            onClick={() => setAccountsMenuOpen((o) => !o)}
+            className="w-full px-4 py-2.5 flex items-center gap-2.5 text-start hover:bg-white/[0.04] transition-colors cursor-pointer disabled:opacity-60"
+          >
+            {currentUser.avatarUrl ? (
+              <img
+                src={currentUser.avatarUrl}
+                alt=""
+                className="w-9 h-9 rounded-full object-cover border border-white/15 shrink-0"
+              />
+            ) : (
+              <div
+                className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold text-[#090C10] shrink-0"
+                style={{ backgroundColor: getAccountColor(currentUser.id) }}
+              >
+                {getAccountInitials(currentUser)}
+              </div>
+            )}
+
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span
+                  title={getAccountDisplayName(currentUser)}
+                  className="text-[13px] font-semibold text-[#F0F4F8] truncate"
+                >
+                  {getAccountDisplayName(currentUser)}
+                </span>
+                {accounts.length > 1 && (
+                  <span className="rounded bg-[#2AABEE]/15 px-1.5 py-0.5 text-[9.5px] font-mono-num text-[#5EC2F6] shrink-0">
+                    {t.savedAccountsCount(accounts.length)}
+                  </span>
+                )}
+              </div>
+              <div
+                dir="ltr"
+                className="text-[11px] text-[#8B9BB0] font-mono-num truncate text-start flex items-center gap-1.5"
+              >
+                {currentUser.username && <span>@{currentUser.username}</span>}
+                {currentUser.username && <span aria-hidden="true">·</span>}
+                <span>#{currentUser.id}</span>
+              </div>
+            </div>
+
+            <ChevronDown
+              className={`w-4 h-4 text-[#8B9BB0] shrink-0 transition-transform ${
+                accountsMenuOpen ? 'rotate-180' : ''
+              }`}
+              aria-hidden="true"
+            />
+          </button>
+
+          {accountsMenuOpen && (
+            <div className="px-2.5 pb-2.5 pt-1 space-y-1 border-t border-white/[0.06] bg-[#090C10]/80">
+              {accounts.map((acc) => {
+                const isActive = acc.id === currentUser.id;
+                const displayName = getAccountDisplayName(acc.user);
+                return (
+                  <div key={acc.id} className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={isActive || switchingAccount}
+                      onClick={() => {
+                        setAccountsMenuOpen(false);
+                        onSwitchAccount?.(acc.id);
+                      }}
+                      className={`flex-1 min-w-0 flex items-center gap-2 rounded-lg px-2 py-1.5 text-start transition-colors ${
+                        isActive
+                          ? 'bg-[#2AABEE]/12 text-[#F0F4F8] cursor-default'
+                          : 'text-[#8B9BB0] hover:bg-white/[0.05] hover:text-[#F0F4F8] cursor-pointer'
+                      }`}
+                    >
+                      {acc.user.avatarUrl ? (
+                        <img
+                          src={acc.user.avatarUrl}
+                          alt=""
+                          className="w-6 h-6 rounded-full object-cover border border-white/15 shrink-0"
+                        />
+                      ) : (
+                        <div
+                          className="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold text-[#090C10] shrink-0"
+                          style={{ backgroundColor: getAccountColor(acc.id) }}
+                        >
+                          {getAccountInitials(acc.user)}
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-medium truncate">{displayName}</div>
+                        <div dir="ltr" className="text-[10px] text-[#8596AA] font-mono-num truncate text-start">
+                          {acc.user.username ? `@${acc.user.username} · ` : ''}#{acc.id}
+                        </div>
+                      </div>
+                      {isActive && <Check className="w-3.5 h-3.5 text-[#5EC2F6] shrink-0" aria-hidden="true" />}
+                    </button>
+
+                    {!isActive && onRemoveAccount && (
+                      <button
+                        type="button"
+                        onClick={() => onRemoveAccount(acc.id)}
+                        title={t.removeAccountBtn}
+                        aria-label={`${t.removeAccountBtn} ${displayName}`}
+                        className="p-1.5 rounded-md text-[#8596AA] hover:text-[#FCA5A5] hover:bg-[#EF4444]/15 transition-colors cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+
+              {onAddAccount && (
+                <button
+                  type="button"
+                  disabled={switchingAccount}
+                  onClick={() => {
+                    setAccountsMenuOpen(false);
+                    onCloseMobile();
+                    onAddAccount();
+                  }}
+                  className="w-full flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-[#2AABEE]/35 bg-[#2AABEE]/[0.06] px-2.5 py-1.5 text-xs font-medium text-[#5EC2F6] hover:bg-[#2AABEE]/15 transition-colors cursor-pointer mt-1"
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{switchingAccount ? t.switchingAccountText : t.addAccountBtn}</span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Mode & Vault Status Row */}
       <div className="px-4 py-2.5 border-b border-white/[0.07] bg-[#0B0F14]/70 flex items-center justify-between gap-2">

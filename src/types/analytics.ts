@@ -42,6 +42,16 @@ export interface TelegramUserSummary {
   lastName?: string;
   username?: string;
   phone?: string;
+  avatarUrl?: string;
+}
+
+export interface StoredVaultAccount {
+  id: number;
+  user: TelegramUserSummary;
+  sessionString: string;
+  apiCreds?: ApiCredentials;
+  network?: NetworkConfig;
+  addedAt: number;
 }
 
 export interface ChannelSummary {
