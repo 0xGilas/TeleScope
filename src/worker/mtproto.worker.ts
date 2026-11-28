@@ -65,6 +65,14 @@ export type WorkerCommand =
   | { id: string; type: 'fetch_channel_analytics'; channelId: number; maxMessages?: number }
   | {
       id: string;
+      type: 'fetch_older_messages';
+      channelId: number;
+      offsetId: number;
+      offsetDateMs: number;
+      limit?: number;
+    }
+  | {
+      id: string;
       type: 'fetch_post_details';
       channelId: number;
       postId: number;
@@ -740,6 +748,28 @@ function mapReactions(msg: {
   }));
 }
 
+function mapRawChannelMessage(msg: Message): RawChannelMessage {
+  let permalink: string | undefined;
+  try {
+    permalink = msg.link;
+  } catch {
+    permalink = undefined;
+  }
+  return {
+    id: msg.id,
+    date: msg.date.getTime(),
+    text: msg.text,
+    views: msg.views ?? 0,
+    forwards: msg.forwards ?? 0,
+    replies: msg.replies?.count ?? 0,
+    groupedId: msg.groupedId ? msg.groupedId.toString() : null,
+    mediaKind: mapMediaKind(msg),
+    mediaMeta: extractMessageMediaMeta(msg),
+    reactions: mapReactions(msg),
+    permalink,
+  };
+}
+
 async function resolveStatsGraph(
   client: TelegramClient,
   id: string,
@@ -1182,37 +1212,28 @@ async function handleCommand(cmd: WorkerCommand): Promise<unknown> {
         }
       })();
 
-      const fetchHistoryPromise = (async (): Promise<RawChannelMessage[]> => {
+      const fetchHistoryPromise = (async (): Promise<{
+        rawMessages: RawChannelMessage[];
+        hasMoreHistory: boolean;
+      }> => {
         const rawMessages: RawChannelMessage[] = [];
-        const limit = cmd.maxMessages ?? 400;
+        const limit = cmd.maxMessages ?? 1500;
         let count = 0;
+        let fetchedRawCount = 0;
+        let hasMoreHistory = false;
 
-        for await (const msg of client.iterHistory(cmd.channelId, { limit })) {
+        for await (const msg of client.iterHistory(cmd.channelId, { limit: limit + 1 })) {
           if (syncGen !== channelSyncGeneration || tgClient !== client) {
             throw new Error('CHANNEL_SYNC_ABORTED');
           }
+          fetchedRawCount += 1;
+          if (fetchedRawCount > limit) {
+            hasMoreHistory = true;
+            break;
+          }
           if (msg.isService) continue;
           count += 1;
-          let permalink: string | undefined;
-          try {
-            permalink = msg.link;
-          } catch {
-            permalink = undefined;
-          }
-
-          rawMessages.push({
-            id: msg.id,
-            date: msg.date.getTime(),
-            text: msg.text,
-            views: msg.views ?? 0,
-            forwards: msg.forwards ?? 0,
-            replies: msg.replies?.count ?? 0,
-            groupedId: msg.groupedId ? msg.groupedId.toString() : null,
-            mediaKind: mapMediaKind(msg),
-            mediaMeta: extractMessageMediaMeta(msg),
-            reactions: mapReactions(msg),
-            permalink,
-          });
+          rawMessages.push(mapRawChannelMessage(msg));
 
           if (count % 50 === 0) {
             if (syncGen !== channelSyncGeneration || tgClient !== client) {
@@ -1221,10 +1242,10 @@ async function handleCommand(cmd: WorkerCommand): Promise<unknown> {
             postWorkerEvent({ type: 'scan_progress', channelId: cmd.channelId, scannedCount: count });
           }
         }
-        return rawMessages;
+        return { rawMessages, hasMoreHistory };
       })();
 
-      const [overview, rawMessages, avatarUrl] = await Promise.all([
+      const [overview, historyRes, avatarUrl] = await Promise.all([
         fetchOverviewPromise,
         fetchHistoryPromise,
         downloadChannelSmallAvatar(client, chat.id, chat.photo),
@@ -1251,8 +1272,40 @@ async function handleCommand(cmd: WorkerCommand): Promise<unknown> {
       return {
         channel: channelSummary,
         overview,
-        rawMessages,
+        rawMessages: historyRes.rawMessages,
+        hasMoreHistory: historyRes.hasMoreHistory,
       };
+    }
+
+    case 'fetch_older_messages': {
+      if (!tgClient) throw new Error('Client not initialized');
+      const client = tgClient;
+      const syncGen = channelSyncGeneration;
+      const limit = cmd.limit ?? 1000;
+      const rawMessages: RawChannelMessage[] = [];
+      let hasMoreHistory = false;
+      let count = 0;
+
+      for await (const msg of client.iterHistory(cmd.channelId, {
+        offset: {
+          id: cmd.offsetId,
+          date: Math.floor(cmd.offsetDateMs / 1000),
+        },
+        limit: limit + 1,
+      })) {
+        if (syncGen !== channelSyncGeneration || tgClient !== client) {
+          throw new Error('CHANNEL_SYNC_ABORTED');
+        }
+        if (msg.id >= cmd.offsetId || msg.isService) continue;
+        count += 1;
+        if (count > limit) {
+          hasMoreHistory = true;
+          break;
+        }
+        rawMessages.push(mapRawChannelMessage(msg));
+      }
+
+      return { rawMessages, hasMoreHistory };
     }
 
     case 'fetch_post_media_preview': {

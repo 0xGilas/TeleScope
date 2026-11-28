@@ -1,5 +1,5 @@
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { ArrowDown, Layers, Search } from 'lucide-react';
+import { ArrowDown, Layers, Loader2, Search } from 'lucide-react';
 import type {
   CalendarMode,
   LanguageCode,
@@ -19,6 +19,9 @@ interface ShareDetectiveTabProps {
   lang: LanguageCode;
   calendarMode: CalendarMode;
   posts: PostRecord[];
+  hasMoreHistory?: boolean;
+  loadingOlderPosts?: boolean;
+  onLoadOlderPosts?: () => void;
   onOpenPost: (post: PostRecord) => void;
 }
 
@@ -44,6 +47,9 @@ export const ShareDetectiveTab: React.FC<ShareDetectiveTabProps> = React.memo(({
   lang,
   calendarMode,
   posts,
+  hasMoreHistory = false,
+  loadingOlderPosts = false,
+  onLoadOlderPosts,
   onOpenPost,
 }) => {
   const t = getTranslations(lang);
@@ -382,17 +388,34 @@ export const ShareDetectiveTab: React.FC<ShareDetectiveTabProps> = React.memo(({
             </div>
           )}
 
-          {remainingCount > 0 && (
-            <div className="p-3.5 border-t border-white/[0.06] bg-[#0B0F14]/40 flex justify-center">
-              <button
-                type="button"
-                onClick={() => setDisplayLimit((prev) => prev + PAGE_SIZE)}
-                className="rounded-lg border border-white/10 bg-[#11161D] px-4 py-1.5 text-xs font-medium text-[#5EC2F6] hover:bg-white/[0.06] transition-colors cursor-pointer"
-              >
-                {lang === 'fa'
-                  ? `نمایش ${Math.min(PAGE_SIZE, remainingCount)} پست بیشتر (${remainingCount} باقی‌مانده)`
-                  : `Show ${Math.min(PAGE_SIZE, remainingCount)} more posts (${remainingCount} remaining)`}
-              </button>
+          {(remainingCount > 0 || (hasMoreHistory && onLoadOlderPosts)) && (
+            <div className="p-3.5 border-t border-white/[0.06] bg-[#0B0F14]/40 flex flex-wrap items-center justify-center gap-2.5">
+              {remainingCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setDisplayLimit((prev) => prev + PAGE_SIZE)}
+                  className="rounded-lg border border-white/10 bg-[#11161D] px-4 py-1.5 text-xs font-medium text-[#5EC2F6] hover:bg-white/[0.06] transition-colors cursor-pointer"
+                >
+                  {lang === 'fa'
+                    ? `نمایش ${Math.min(PAGE_SIZE, remainingCount)} پست بیشتر (${remainingCount} باقی‌مانده)`
+                    : `Show ${Math.min(PAGE_SIZE, remainingCount)} more posts (${remainingCount} remaining)`}
+                </button>
+              )}
+              {hasMoreHistory && onLoadOlderPosts && (
+                <button
+                  type="button"
+                  disabled={loadingOlderPosts}
+                  onClick={onLoadOlderPosts}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#2AABEE]/35 bg-[#2AABEE]/10 px-4 py-1.5 text-xs font-medium text-[#5EC2F6] hover:bg-[#2AABEE]/20 disabled:opacity-60 transition-colors cursor-pointer"
+                >
+                  {loadingOlderPosts && (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                  )}
+                  <span>
+                    {loadingOlderPosts ? t.loadingOlderPostsText : t.loadOlderPostsBtn(1000)}
+                  </span>
+                </button>
+              )}
             </div>
           )}
         </>

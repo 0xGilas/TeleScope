@@ -218,12 +218,25 @@ class TelegramWorkerBridge {
     return this.invoke<ChannelSummary[]>({ type: 'get_channels' });
   }
 
-  fetchChannelAnalytics(channelId: number, maxMessages = 400) {
+  fetchChannelAnalytics(channelId: number, maxMessages = 1500) {
     return this.invoke<{
       channel: ChannelSummary;
       overview: BroadcastOverviewStats;
       rawMessages: RawChannelMessage[];
+      hasMoreHistory: boolean;
     }>({ type: 'fetch_channel_analytics', channelId, maxMessages });
+  }
+
+  fetchOlderMessages(
+    channelId: number,
+    offsetId: number,
+    offsetDateMs: number,
+    limit = 1000,
+  ) {
+    return this.invoke<{
+      rawMessages: RawChannelMessage[];
+      hasMoreHistory: boolean;
+    }>({ type: 'fetch_older_messages', channelId, offsetId, offsetDateMs, limit });
   }
 
   fetchPostDetails(

@@ -14,6 +14,7 @@ import type {
   PostMediaPreview,
   PostRecord,
   PublicForwardRecord,
+  RawChannelMessage,
   SessionPersistenceMode,
   TimezoneMode,
 } from './types/analytics';
@@ -96,6 +97,8 @@ const DEFAULT_API_CREDS: ApiCredentials =
 type DashboardTab = 'overview' | 'detective' | 'audience';
 
 const MAX_MEDIA_PREVIEW_CACHE = 80;
+const SMART_INITIAL_HISTORY_LIMIT = 1500;
+const OLDER_HISTORY_PAGE_LIMIT = 1000;
 const EMPTY_FORWARDS: PublicForwardRecord[] = [];
 
 function putMediaPreviewLru(
@@ -212,7 +215,6 @@ export function App() {
     }
     return detectDefaultLanguageFromTimezone() === 'fa' ? 'jalali' : 'gregorian';
   });
-  const [scanDepth, setScanDepth] = useState<number>(400);
   const t = getTranslations(lang);
 
   // Network & API config
@@ -236,8 +238,7 @@ export function App() {
   });
   const apiCredsRef = useRef<ApiCredentials>(apiCreds);
   const networkRef = useRef<NetworkConfig>(network);
-  const scanDepthRef = useRef(scanDepth);
-  scanDepthRef.current = scanDepth;
+  const rawMessagesByChannelRef = useRef<Record<number, RawChannelMessage[]>>({});
 
   const channelSyncReqIdRef = useRef(0);
   const apiCredsSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -303,6 +304,7 @@ export function App() {
   const mediaPreviewsRef = useRef<Record<string, PostMediaPreview>>({});
   mediaPreviewsRef.current = mediaPreviewsByPost;
   const [loadingMediaPreview, setLoadingMediaPreview] = useState(false);
+  const [loadingOlderPosts, setLoadingOlderPosts] = useState(false);
   const [liveError, setLiveError] = useState<string | null>(null);
   const [floodWaitSec, setFloodWaitSec] = useState<number | null>(null);
   const [, startTransition] = useTransition();
@@ -422,8 +424,9 @@ export function App() {
     }
   }, [t.errPinTooShort, t.errPinTooWeak, t.errVaultSaveFailed]);
 
-  const loadLiveChannelBundle = useCallback(async (channelId: number, maxMessages = 400) => {
-    const reqId = ++channelSyncReqIdRef.current;
+  const loadLiveChannelBundle = useCallback(
+    async (channelId: number, maxMessages = SMART_INITIAL_HISTORY_LIMIT) => {
+      const reqId = ++channelSyncReqIdRef.current;
     setSyncingChannel(true);
     setScanProgressCount(0);
     setLiveError(null);
@@ -508,6 +511,12 @@ export function App() {
         }
       }
 
+      rawMessagesByChannelRef.current[channelId] = res.rawMessages;
+      const oldestRaw = res.rawMessages.reduce<RawChannelMessage | undefined>(
+        (acc, m) => (!acc || m.id < acc.id ? m : acc),
+        undefined,
+      );
+
       const bundle: ChannelAnalyticsBundle = {
         channel: res.channel,
         overview: res.overview,
@@ -516,6 +525,9 @@ export function App() {
         publicForwardsByPost,
         postStatsByPost: cachedPostStats,
         lastSnapshotAt: prevSnapshot?.capturedAt ?? nextSnapshot.capturedAt,
+        hasMoreHistory: res.hasMoreHistory,
+        oldestMessageId: oldestRaw?.id,
+        oldestMessageDate: oldestRaw?.date,
         scanStatus: {
           scannedCount: res.rawMessages.length,
           attributedPostsCount: Object.keys(cachedPostStats).length,
@@ -551,7 +563,7 @@ export function App() {
         setChannels(chList);
         if (chList.length > 0) {
           setActiveChannelId(chList[0].id);
-          await loadLiveChannelBundle(chList[0].id, scanDepthRef.current);
+          await loadLiveChannelBundle(chList[0].id, SMART_INITIAL_HISTORY_LIMIT);
         }
       } catch (err) {
         setLiveError(err instanceof Error ? err.message : t.errLoadChannel);
@@ -919,6 +931,7 @@ export function App() {
     apiCredsRef.current = DEFAULT_API_CREDS;
     setChannels([]);
     setBundlesByChannel({});
+    rawMessagesByChannelRef.current = {};
     setMediaPreviewsByPost({});
     setLoadingMediaPreview(false);
     setPostDetailsError(null);
@@ -957,6 +970,7 @@ export function App() {
     setIsSampleMode(false);
     setChannels([]);
     setBundlesByChannel({});
+    rawMessagesByChannelRef.current = {};
     setMediaPreviewsByPost({});
     setLoadingMediaPreview(false);
     setPostDetailsError(null);
@@ -1050,11 +1064,89 @@ export function App() {
         }
       });
       if (!existing && !isSampleMode) {
-        await loadLiveChannelBundle(channelId, scanDepthRef.current);
+        await loadLiveChannelBundle(channelId, SMART_INITIAL_HISTORY_LIMIT);
       }
     },
     [isSampleMode, loadLiveChannelBundle],
   );
+
+  const handleLoadOlderPosts = useCallback(async () => {
+    if (!activeBundle || isSampleMode || loadingOlderPosts || !activeBundle.hasMoreHistory) return;
+    const channelId = activeBundle.channel.id;
+    const offsetId = activeBundle.oldestMessageId;
+    const offsetDate = activeBundle.oldestMessageDate;
+    if (!offsetId || !offsetDate) return;
+
+    setLoadingOlderPosts(true);
+    setLiveError(null);
+    try {
+      const res = await telegramBridge.fetchOlderMessages(
+        channelId,
+        offsetId,
+        offsetDate,
+        OLDER_HISTORY_PAGE_LIMIT,
+      );
+
+      const existingRaw = rawMessagesByChannelRef.current[channelId] ?? [];
+      const seenIds = new Set(existingRaw.map((m) => m.id));
+      const mergedRaw = [...existingRaw];
+      for (const m of res.rawMessages) {
+        if (!seenIds.has(m.id)) {
+          seenIds.add(m.id);
+          mergedRaw.push(m);
+        }
+      }
+      rawMessagesByChannelRef.current[channelId] = mergedRaw;
+
+      const oldestRaw = mergedRaw.reduce<RawChannelMessage | undefined>(
+        (acc, m) => (!acc || m.id < acc.id ? m : acc),
+        undefined,
+      );
+
+      const recentSet = new Set(activeBundle.overview.recentPostIds);
+      const grouped = groupAlbumPosts(mergedRaw, recentSet);
+      const history = await loadChannelSnapshotHistory(channelId);
+      const prevSnapshot = history?.latestSnapshot ?? null;
+
+      setBundlesByChannel((prev) => {
+        const cur = prev[channelId];
+        if (!cur) return prev;
+        const postsWithDeltas = computeSnapshotDeltas(grouped, prevSnapshot).map((p) => {
+          const cached = cur.postStatsByPost[p.key];
+          if (!cached) return p;
+          const pub = Math.min(p.forwards, cached.publicSharesTotal ?? cached.publicForwards.length);
+          return {
+            ...p,
+            publicSharesCount: pub,
+            privateSharesCount: Math.max(0, p.forwards - pub),
+            evergreenShareRatio: computeEvergreenRatio(p.date, cached.dailyBreakdown),
+          };
+        });
+        return {
+          ...prev,
+          [channelId]: {
+            ...cur,
+            posts: postsWithDeltas,
+            hasMoreHistory: res.hasMoreHistory,
+            oldestMessageId: oldestRaw?.id,
+            oldestMessageDate: oldestRaw?.date,
+            scanStatus: {
+              ...cur.scanStatus,
+              scannedCount: mergedRaw.length,
+              isComplete: Object.keys(cur.postStatsByPost).length >= postsWithDeltas.length,
+            },
+          },
+        };
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (!msg.includes('CHANNEL_SYNC_ABORTED')) {
+        setLiveError(msg || t.errLoadChannel);
+      }
+    } finally {
+      setLoadingOlderPosts(false);
+    }
+  }, [activeBundle, isSampleMode, loadingOlderPosts, t.errLoadChannel]);
 
   const handleLoadLivePostDetails = useCallback(async (post: PostRecord) => {
     if (!activeBundle || isSampleMode) return;
@@ -1518,57 +1610,21 @@ export function App() {
               </button>
 
               {!isSampleMode && activeBundle && (
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <select
-                    value={scanDepth}
-                    onChange={(e) => setScanDepth(Number(e.target.value) || 400)}
-                    disabled={syncingChannel}
-                    aria-label={t.scanDepthLabel}
-                    className="hidden sm:block rounded-lg border border-white/12 bg-[#11161D]/90 px-2 py-1.5 text-xs font-mono-num text-[#F0F4F8] focus:border-[#2AABEE] focus:outline-none cursor-pointer"
-                  >
-                    <option value={400}>400</option>
-                    <option value={1000}>1000</option>
-                    <option value={2500}>2500</option>
-                  </select>
-                  <button
-                    type="button"
-                    disabled={syncingChannel}
-                    onClick={() => loadLiveChannelBundle(activeBundle.channel.id, scanDepth)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#2AABEE] px-3 py-1.5 text-xs font-semibold text-[#090C10] hover:bg-[#3CB7F5] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <RefreshCw
-                      className={`w-3.5 h-3.5 ${syncingChannel ? 'animate-spin' : ''}`}
-                      aria-hidden="true"
-                    />
-                    <span>{syncingChannel ? `${t.syncingText} (${scanProgressCount})` : t.syncNowBtn}</span>
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  disabled={syncingChannel}
+                  onClick={() => loadLiveChannelBundle(activeBundle.channel.id)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#2AABEE] px-3 py-1.5 text-xs font-semibold text-[#090C10] hover:bg-[#3CB7F5] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${syncingChannel ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>{syncingChannel ? `${t.syncingText} (${scanProgressCount})` : t.syncNowBtn}</span>
+                </button>
               )}
             </div>
           </div>
-
-          {/* Mobile Scan Depth Bar */}
-          {!isSampleMode && activeBundle && (
-            <div className="flex sm:hidden items-center justify-between gap-2 border-t border-white/[0.06] px-3 py-1.5">
-              <label
-                htmlFor="mobile-scan-depth"
-                className="text-[11px] font-medium text-[#8B9BB0]"
-              >
-                {t.scanDepthLabel}
-              </label>
-              <select
-                id="mobile-scan-depth"
-                value={scanDepth}
-                onChange={(e) => setScanDepth(Number(e.target.value) || 400)}
-                disabled={syncingChannel}
-                className="rounded-md border border-white/12 bg-[#11161D]/90 px-2 py-1 text-xs font-mono-num text-[#F0F4F8] focus:border-[#2AABEE] focus:outline-none cursor-pointer"
-              >
-                <option value={400}>400</option>
-                <option value={1000}>1000</option>
-                <option value={2500}>2500</option>
-              </select>
-            </div>
-          )}
 
           {/* Mobile Tab Strip */}
           <div
@@ -1617,7 +1673,7 @@ export function App() {
                     disabled={syncingChannel}
                     onClick={() => {
                       if (activeChannelId) {
-                        loadLiveChannelBundle(activeChannelId, scanDepth);
+                        loadLiveChannelBundle(activeChannelId);
                       } else {
                         handleAuthorized({ skipPersist: true });
                       }
@@ -1738,6 +1794,9 @@ export function App() {
                   lang={lang}
                   calendarMode={calendarMode}
                   posts={activeBundle.posts}
+                  hasMoreHistory={Boolean(!isSampleMode && activeBundle.hasMoreHistory)}
+                  loadingOlderPosts={loadingOlderPosts}
+                  onLoadOlderPosts={handleLoadOlderPosts}
                   onOpenPost={handleOpenPost}
                 />
               )}

@@ -257,6 +257,9 @@ export interface ChannelAnalyticsBundle {
   publicForwardsByPost: Record<string, PublicForwardRecord[]>;
   postStatsByPost: Record<string, PostDetailedStats>;
   lastSnapshotAt: number | null;
+  hasMoreHistory?: boolean;
+  oldestMessageId?: number;
+  oldestMessageDate?: number;
   scanStatus: {
     scannedCount: number;
     attributedPostsCount: number;
