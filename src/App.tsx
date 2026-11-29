@@ -16,6 +16,7 @@ import type {
   PublicForwardRecord,
   RawChannelMessage,
   SessionPersistenceMode,
+  StoredChannelMembersState,
   StoredVaultAccount,
   TelegramUserSummary,
   TimezoneMode,
@@ -27,6 +28,7 @@ import {
   computeEvergreenRatio,
   computeSnapshotDeltas,
   detectDefaultLanguageFromTimezone,
+  evaluateMemberSnapshotChange,
   extractDailyActivityFromGraph,
   formatDateKey,
   groupAlbumPosts,
@@ -35,11 +37,13 @@ import {
   clearSavedSession,
   getSavedSessionMeta,
   loadApiCredentials,
+  loadChannelMembersState,
   loadChannelSnapshotHistory,
   loadEncryptedSessionBundle,
   loadNetworkConfig,
   POST_STATS_NORMALIZED_VERSION,
   saveApiCredentials,
+  saveChannelMembersState,
   saveChannelMetaHistory,
   saveChannelPostStat,
   saveChannelSnapshotHistory,
@@ -315,6 +319,11 @@ export function App() {
   mediaPreviewsRef.current = mediaPreviewsByPost;
   const [loadingMediaPreview, setLoadingMediaPreview] = useState(false);
   const [loadingOlderPosts, setLoadingOlderPosts] = useState(false);
+  const [membersStateByChannel, setMembersStateByChannel] = useState<
+    Record<number, StoredChannelMembersState>
+  >({});
+  const [capturingMembers, setCapturingMembers] = useState(false);
+  const [memberSnapshotError, setMemberSnapshotError] = useState<string | null>(null);
   const [liveError, setLiveError] = useState<string | null>(null);
   const [floodWaitSec, setFloodWaitSec] = useState<number | null>(null);
   const [, startTransition] = useTransition();
@@ -474,6 +483,67 @@ export function App() {
     [upsertAccountInMemory, t.errPinTooShort, t.errPinTooWeak, t.errVaultSaveFailed],
   );
 
+  const membersSyncInFlightRef = useRef<Set<number>>(new Set());
+
+  const syncChannelMemberSnapshot = useCallback(async (channelId: number) => {
+    if (membersSyncInFlightRef.current.has(channelId)) return;
+    membersSyncInFlightRef.current.add(channelId);
+    setCapturingMembers(true);
+    setMemberSnapshotError(null);
+    try {
+      const existing = await loadChannelMembersState(channelId);
+      const prevSnap = existing?.latestSnapshot ?? null;
+      const previousIds = prevSnap?.members.map((m) => m.id);
+      const { snapshot, confirmedPresentIds } = await telegramBridge.fetchChannelMembers(
+        channelId,
+        previousIds,
+      );
+      const diff = evaluateMemberSnapshotChange(
+        prevSnap,
+        snapshot,
+        existing?.leftMembers ?? [],
+        confirmedPresentIds,
+      );
+
+      let nextState: StoredChannelMembersState;
+      if (!prevSnap || diff.hasChanges) {
+        nextState = {
+          latestSnapshot: snapshot,
+          previousSnapshot: prevSnap,
+          leftMembers: diff.leftMembers,
+          lastCheckedAt: snapshot.capturedAt,
+          lastDeltaSummary: prevSnap
+            ? {
+                leftCount: diff.newlyLeft.length,
+                joinedCount: diff.newlyJoined.length,
+                checkedAt: snapshot.capturedAt,
+              }
+            : undefined,
+        };
+      } else {
+        // No changes since previous snapshot: keep existing snapshot without creating a duplicate
+        nextState = {
+          latestSnapshot: prevSnap,
+          previousSnapshot: existing?.previousSnapshot ?? null,
+          leftMembers: diff.leftMembers,
+          lastCheckedAt: snapshot.capturedAt,
+          lastDeltaSummary: undefined,
+        };
+      }
+
+      await saveChannelMembersState(channelId, nextState);
+      setMembersStateByChannel((prev) => ({
+        ...prev,
+        [channelId]: nextState,
+      }));
+    } catch (err) {
+      setMemberSnapshotError(err instanceof Error ? err.message : t.errLoadChannel);
+    } finally {
+      membersSyncInFlightRef.current.delete(channelId);
+      setCapturingMembers(false);
+    }
+  }, [t.errLoadChannel]);
+
   const loadLiveChannelBundle = useCallback(
     async (channelId: number, maxMessages = SMART_INITIAL_HISTORY_LIMIT) => {
       const reqId = ++channelSyncReqIdRef.current;
@@ -587,6 +657,7 @@ export function App() {
 
       setBundlesByChannel((prev) => ({ ...prev, [channelId]: bundle }));
       setSelectedDateKey(pickDefaultDateKey(res.overview.interactionsGraph));
+      void syncChannelMemberSnapshot(channelId);
     } catch (err) {
       const message = err instanceof Error ? err.message : '';
       if (message.includes('CHANNEL_SYNC_ABORTED') || channelSyncReqIdRef.current !== reqId) {
@@ -598,7 +669,7 @@ export function App() {
         setSyncingChannel(false);
       }
     }
-  }, [t.errLoadChannel]);
+  }, [t.errLoadChannel, syncChannelMemberSnapshot]);
 
   const handleAuthorized = useCallback(
     async (options?: { skipPersist?: boolean; user?: TelegramUserSummary }) => {
@@ -1425,6 +1496,44 @@ export function App() {
     }
   }, [activeBundle, isSampleMode, scanningAttribution, selectedDateKey, t.errScanAttribution]);
 
+  // Load saved member snapshot state whenever activeChannelId changes
+  useEffect(() => {
+    if (!activeChannelId || isSampleMode) return;
+    setMemberSnapshotError(null);
+    let cancelled = false;
+    loadChannelMembersState(activeChannelId).then((saved) => {
+      if (cancelled || !saved) return;
+      setMembersStateByChannel((prev) => ({
+        ...prev,
+        [activeChannelId]: saved,
+      }));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeChannelId, isSampleMode]);
+
+  const handleCaptureMemberSnapshot = useCallback(async () => {
+    if (!activeBundle || isSampleMode || capturingMembers) return;
+    await syncChannelMemberSnapshot(activeBundle.channel.id);
+  }, [activeBundle, isSampleMode, capturingMembers, syncChannelMemberSnapshot]);
+
+  const handleClearLeftMembers = useCallback(async () => {
+    if (!activeBundle || isSampleMode) return;
+    const channelId = activeBundle.channel.id;
+    const existing = membersStateByChannel[channelId];
+    if (!existing) return;
+    const nextState: StoredChannelMembersState = {
+      ...existing,
+      leftMembers: [],
+    };
+    await saveChannelMembersState(channelId, nextState);
+    setMembersStateByChannel((prev) => ({
+      ...prev,
+      [channelId]: nextState,
+    }));
+  }, [activeBundle, isSampleMode, membersStateByChannel]);
+
   const handleCaptureSnapshot = useCallback(async () => {
     if (!activeBundle) return;
     const snap = buildSnapshotFromPosts(
@@ -2015,6 +2124,12 @@ export function App() {
                   bundle={activeBundle}
                   timezoneMode={timezoneMode}
                   onChangeTimezoneMode={setTimezoneMode}
+                  isSampleMode={isSampleMode}
+                  membersState={membersStateByChannel[activeBundle.channel.id] ?? null}
+                  capturingMembers={capturingMembers}
+                  memberSnapshotError={memberSnapshotError}
+                  onCaptureMemberSnapshot={handleCaptureMemberSnapshot}
+                  onClearLeftMembers={handleClearLeftMembers}
                 />
               )}
             </Suspense>

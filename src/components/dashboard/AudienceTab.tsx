@@ -1,14 +1,17 @@
 import React, { useMemo, useState } from 'react';
+import { Camera, Loader2, Trash2, UserMinus, Users } from 'lucide-react';
 import type {
   CalendarMode,
   ChannelAnalyticsBundle,
   LanguageCode,
+  StoredChannelMembersState,
   TimezoneMode,
 } from '../../types/analytics';
 import { getTranslations } from '../../i18n/translations';
 import {
   computeFormatInsights,
   computeWeekdayHourMatrix,
+  formatCalendarDate,
   formatCompactNumber,
   getTimezoneBadgeLabel,
   getTimezoneOffsetMinutes,
@@ -22,6 +25,12 @@ interface AudienceTabProps {
   bundle: ChannelAnalyticsBundle;
   timezoneMode: TimezoneMode;
   onChangeTimezoneMode: (mode: TimezoneMode) => void;
+  isSampleMode?: boolean;
+  membersState?: StoredChannelMembersState | null;
+  capturingMembers?: boolean;
+  memberSnapshotError?: string | null;
+  onCaptureMemberSnapshot?: () => void;
+  onClearLeftMembers?: () => void;
 }
 
 const WEEKDAYS_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -34,6 +43,12 @@ export const AudienceTab: React.FC<AudienceTabProps> = React.memo(({
   bundle,
   timezoneMode,
   onChangeTimezoneMode,
+  isSampleMode = false,
+  membersState = null,
+  capturingMembers = false,
+  memberSnapshotError = null,
+  onCaptureMemberSnapshot,
+  onClearLeftMembers,
 }) => {
   const t = getTranslations(lang);
   const { overview, posts } = bundle;
@@ -373,6 +388,149 @@ export const AudienceTab: React.FC<AudienceTabProps> = React.memo(({
               )}
             </tbody>
           </table>
+        </div>
+      </section>
+
+      {/* Member Snapshot & Left Members Tracker */}
+      <section className="tg-panel rounded-xl p-5 space-y-4" aria-label={t.memberSnapshotTitle}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <Users className="w-4 h-4 text-[#5eb5f7]" aria-hidden="true" />
+              <h3 className="text-[13px] font-semibold text-[#5eb5f7]">{t.memberSnapshotTitle}</h3>
+            </div>
+            <p className="text-xs text-[#8B9BB0] mt-0.5">{t.memberSnapshotSub}</p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {membersState && membersState.leftMembers.length > 0 && onClearLeftMembers && (
+              <button
+                type="button"
+                onClick={onClearLeftMembers}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#0B0F14] px-3 py-1.5 text-xs text-[#8B9BB0] hover:text-[#F0F4F8] hover:bg-white/[0.06] transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{t.clearLeftMembersBtn}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={isSampleMode || capturingMembers || !onCaptureMemberSnapshot}
+              onClick={onCaptureMemberSnapshot}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#2AABEE] px-3.5 py-1.5 text-xs font-semibold text-[#090C10] hover:bg-[#3DB8F5] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+            >
+              {capturingMembers ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span>{capturingMembers ? t.capturingMembersBtn : t.captureMembersBtn}</span>
+            </button>
+          </div>
+        </div>
+
+        {isSampleMode && (
+          <div className="rounded-lg border border-white/[0.06] bg-[#0B0F14]/70 px-3 py-2 text-xs text-[#8B9BB0]">
+            {t.sampleMembersNote}
+          </div>
+        )}
+
+        {memberSnapshotError && (
+          <div className="rounded-lg border border-[#EF4444]/35 bg-[#EF4444]/10 px-3 py-2 text-xs text-[#FCA5A5]">
+            {memberSnapshotError}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-[#0B0F14]/70 px-3.5 py-2.5 text-xs">
+          {membersState?.latestSnapshot ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2 text-[#CBD5E1]">
+                <span className="text-[#8B9BB0]">{t.lastMemberSnapshotLabel}</span>
+                <span dir="ltr" className="font-mono-num font-medium text-[#F0F4F8]">
+                  {formatCalendarDate(membersState.latestSnapshot.capturedAt, lang, calendarMode, {
+                    includeTime: true,
+                  })}
+                </span>
+              </div>
+              <span className="font-mono-num text-[#5EC2F6]">
+                {t.capturedMembersCount(
+                  membersState.latestSnapshot.members.length,
+                  membersState.latestSnapshot.totalMembers,
+                  membersState.latestSnapshot.isPartial,
+                )}
+              </span>
+            </>
+          ) : (
+            <span className="text-[#8B9BB0]">{t.noMemberSnapshotYet}</span>
+          )}
+        </div>
+
+        {membersState?.lastDeltaSummary ? (
+          <div className="rounded-lg border border-[#2AABEE]/30 bg-[#2AABEE]/10 px-3.5 py-2 text-xs text-[#5EC2F6]">
+            {t.memberSnapshotChangedSummary(
+              membersState.lastDeltaSummary.joinedCount,
+              membersState.lastDeltaSummary.leftCount,
+            )}
+          </div>
+        ) : (
+          membersState?.lastCheckedAt &&
+          membersState?.latestSnapshot &&
+          membersState.lastCheckedAt > membersState.latestSnapshot.capturedAt && (
+            <div className="rounded-lg border border-white/[0.06] bg-[#0B0F14]/50 px-3.5 py-2 text-xs text-[#8B9BB0]">
+              {t.memberSnapshotNoChange}
+            </div>
+          )
+        )}
+
+        <div className="space-y-2">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-[#F0F4F8]">
+            <UserMinus className="w-3.5 h-3.5 text-[#EF4444]" aria-hidden="true" />
+            <span>{t.leftMembersTitle(membersState?.leftMembers.length ?? 0)}</span>
+          </div>
+
+          {!membersState?.leftMembers.length ? (
+            <p className="text-xs text-[#8B9BB0] py-2">{t.noLeftMembersMsg}</p>
+          ) : (
+            <div className="divide-y divide-white/[0.06] rounded-lg border border-white/[0.06] bg-[#0B0F14]/50 overflow-hidden">
+              {membersState.leftMembers.map((member) => {
+                const fullName =
+                  [member.firstName, member.lastName].filter(Boolean).join(' ').trim() ||
+                  member.username ||
+                  `#${member.id}`;
+                return (
+                  <div
+                    key={member.id}
+                    className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-medium text-[#F0F4F8] truncate">{fullName}</div>
+                      <div dir="ltr" className="text-[11px] text-[#8B9BB0] font-mono-num text-start">
+                        {member.username ? `@${member.username} · ` : ''}#{member.id}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#8B9BB0]">
+                      <span>
+                        {t.leftMemberLastSeen}{' '}
+                        <span dir="ltr" className="font-mono-num text-[#CBD5E1]">
+                          {formatCalendarDate(member.lastSeenAt, lang, calendarMode, {
+                            includeTime: true,
+                          })}
+                        </span>
+                      </span>
+                      <span>
+                        {t.leftMemberDetectedAt}{' '}
+                        <span dir="ltr" className="font-mono-num text-[#FCA5A5]">
+                          {formatCalendarDate(member.detectedAt, lang, calendarMode, {
+                            includeTime: true,
+                          })}
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </section>
     </div>

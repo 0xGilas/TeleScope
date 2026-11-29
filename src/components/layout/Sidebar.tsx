@@ -104,12 +104,14 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
   const filteredChannels = useMemo(() => {
     const q = channelQuery.trim().toLowerCase();
-    if (!q) return channels;
-    return channels.filter(
-      (c) =>
-        c.title.toLowerCase().includes(q) ||
-        (c.username && c.username.toLowerCase().includes(q)),
-    );
+    const list = q
+      ? channels.filter(
+          (c) =>
+            c.title.toLowerCase().includes(q) ||
+            (c.username && c.username.toLowerCase().includes(q)),
+        )
+      : [...channels];
+    return list.sort((a, b) => b.membersCount - a.membersCount || a.title.localeCompare(b.title));
   }, [channels, channelQuery]);
 
   const renderSidebarBody = (isMobile: boolean) => (

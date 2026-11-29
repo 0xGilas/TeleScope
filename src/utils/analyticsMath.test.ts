@@ -9,6 +9,8 @@ import {
   computeSnapshotDeltas,
   computeWeekdayHourMatrix,
   detectDefaultLanguageFromTimezone,
+  diffMemberSnapshots,
+  evaluateMemberSnapshotChange,
   exportPostsToCsv,
   extractDailyActivityFromGraph,
   formatCalendarDate,
@@ -375,6 +377,58 @@ test('attributeDateFromMessageStats automatically attributes posts published on 
   assert.equal(attribution.contributions[0].sharesOnDate, 7);
   assert.equal(attribution.attributedViewsSum, 85);
   assert.equal(attribution.attributedSharesSum, 7);
+});
+
+test('diffMemberSnapshots detects left members, respects confirmedPresentIds, and removes rejoined members', () => {
+  const prev = {
+    channelId: 10,
+    capturedAt: 1000,
+    totalMembers: 3,
+    isPartial: false,
+    members: [
+      { id: 1, firstName: 'Ali', status: 'member' as const },
+      { id: 2, firstName: 'Sara', username: 'sara', status: 'member' as const },
+      { id: 3, firstName: 'Reza', status: 'member' as const },
+    ],
+  };
+  const next = {
+    channelId: 10,
+    capturedAt: 2000,
+    totalMembers: 2,
+    isPartial: true,
+    members: [{ id: 1, firstName: 'Ali', status: 'member' as const }],
+  };
+
+  // Member 3 is confirmed still present via direct getChatMember check; member 2 left
+  const left = diffMemberSnapshots(prev, next, [], [3]);
+  assert.equal(left.length, 1);
+  assert.equal(left[0].id, 2);
+  assert.equal(left[0].lastSeenAt, 1000);
+  assert.equal(left[0].detectedAt, 2000);
+
+  // If member 2 rejoins in a later snapshot, they are removed from leftMembers
+  const nextRejoin = {
+    channelId: 10,
+    capturedAt: 3000,
+    totalMembers: 3,
+    isPartial: false,
+    members: [
+      { id: 1, firstName: 'Ali', status: 'member' as const },
+      { id: 2, firstName: 'Sara', username: 'sara', status: 'member' as const },
+      { id: 3, firstName: 'Reza', status: 'member' as const },
+    ],
+  };
+  const afterRejoin = diffMemberSnapshots(next, nextRejoin, left);
+  assert.equal(afterRejoin.length, 0);
+
+  // Unchanged snapshot reports hasChanges: false so existing snapshot is preserved
+  const unchanged = evaluateMemberSnapshotChange(prev, {
+    ...prev,
+    capturedAt: 4000,
+  });
+  assert.equal(unchanged.hasChanges, false);
+  assert.equal(unchanged.newlyLeft.length, 0);
+  assert.equal(unchanged.newlyJoined.length, 0);
 });
 
 test('computeSnapshotDeltas ignores ancient posts missing from snapshot and attributes new posts', () => {

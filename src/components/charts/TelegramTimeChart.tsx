@@ -119,8 +119,10 @@ export const TelegramTimeChart: React.FC<TelegramTimeChartProps> = React.memo(
     const [rangeEnd, setRangeEnd] = useState(() => Math.max(0, totalPoints - 1));
     const [hiddenSeries, setHiddenSeries] = useState<Record<string, boolean>>({});
     const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+    const [pointerPos, setPointerPos] = useState<{ x: number; y: number; width: number } | null>(null);
+    const chartContainerRef = useRef<HTMLDivElement | null>(null);
     const hoverRafRef = useRef<number | null>(null);
-    const pendingPointerRef = useRef<{ clientX: number; target: SVGRectElement } | null>(null);
+    const pendingPointerRef = useRef<{ clientX: number; clientY: number; target: SVGRectElement } | null>(null);
 
     // Reset slider bounds when switching channels or loading a fresh graph range
     useEffect(() => {
@@ -299,7 +301,11 @@ export const TelegramTimeChart: React.FC<TelegramTimeChartProps> = React.memo(
 
     const handleOverlayPointerMove = useCallback(
       (e: React.PointerEvent<SVGRectElement>) => {
-        pendingPointerRef.current = { clientX: e.clientX, target: e.currentTarget };
+        pendingPointerRef.current = {
+          clientX: e.clientX,
+          clientY: e.clientY,
+          target: e.currentTarget,
+        };
         if (hoverRafRef.current !== null) return;
         hoverRafRef.current = requestAnimationFrame(() => {
           hoverRafRef.current = null;
@@ -307,6 +313,14 @@ export const TelegramTimeChart: React.FC<TelegramTimeChartProps> = React.memo(
           if (!pending) return;
           const nextIdx = resolveLocalIdxFromClientX(pending.clientX, pending.target);
           setHoverIdx((prev) => (prev === nextIdx ? prev : nextIdx));
+          const containerRect = chartContainerRef.current?.getBoundingClientRect();
+          if (containerRect && containerRect.width > 0) {
+            setPointerPos({
+              x: pending.clientX - containerRect.left,
+              y: pending.clientY - containerRect.top,
+              width: containerRect.width,
+            });
+          }
         });
       },
       [resolveLocalIdxFromClientX],
@@ -319,6 +333,7 @@ export const TelegramTimeChart: React.FC<TelegramTimeChartProps> = React.memo(
         hoverRafRef.current = null;
       }
       setHoverIdx(null);
+      setPointerPos(null);
     }, []);
 
     const handleOverlayClick = useCallback(
@@ -555,6 +570,7 @@ export const TelegramTimeChart: React.FC<TelegramTimeChartProps> = React.memo(
         </div>
 
         <div
+          ref={chartContainerRef}
           className="relative select-none rounded-lg focus-visible:outline-2 focus-visible:outline-[#2AABEE]"
           dir="ltr"
           tabIndex={0}
@@ -734,31 +750,38 @@ export const TelegramTimeChart: React.FC<TelegramTimeChartProps> = React.memo(
             />
           </svg>
 
-          {/* Floating Tooltip (flips side automatically so right-edge points & right Y-axis stay unobstructed) */}
-          {activeHoverGlobalIdx !== null && (
-            <div
-              className={`pointer-events-none absolute top-2 tg-tooltip-glass rounded-xl px-3 py-2 transition-[left,right] duration-75 ${
-                hoverIdx !== null && hoverIdx >= Math.floor(visibleIndices.length / 2)
-                  ? 'left-12'
-                  : 'right-2'
-              }`}
-              style={{ minWidth: 152 }}
-            >
-              <div className="text-[11px] font-medium text-[#8B9BB0] font-mono-num mb-1">
-                {formatAxisDate(graph.timestamps[activeHoverGlobalIdx], lang, calendarMode)}
+          {/* Floating Tooltip positioned directly above the cursor (or active point on keyboard nav) */}
+          {activeHoverGlobalIdx !== null && hoverIdx !== null && (() => {
+            const clampedLeft = pointerPos
+              ? `${Math.max(82, Math.min(pointerPos.width - 82, pointerPos.x))}px`
+              : `${Math.max(12, Math.min(88, (getX(hoverIdx) / svgWidth) * 100))}%`;
+            const topPos = pointerPos ? `${pointerPos.y - 14}px` : '8px';
+            return (
+              <div
+                className="pointer-events-none absolute z-20 tg-tooltip-glass rounded-xl px-3 py-2 shadow-xl"
+                style={{
+                  minWidth: 152,
+                  left: clampedLeft,
+                  top: topPos,
+                  transform: 'translate(-50%, -100%)',
+                }}
+              >
+                <div className="text-[11px] font-medium text-[#8B9BB0] font-mono-num mb-1">
+                  {formatAxisDate(graph.timestamps[activeHoverGlobalIdx], lang, calendarMode)}
+                </div>
+                <div className="space-y-1">
+                  {activeSeries.map((s) => (
+                    <div key={s.key} className="flex items-center justify-between gap-4 text-xs">
+                      <span className="text-[#f5f7fa]">{s.label}</span>
+                      <span className="font-mono-num font-semibold" style={{ color: s.color }}>
+                        {(s.values[activeHoverGlobalIdx] ?? 0).toLocaleString('en-US')}
+                      </span>
+                    </div>
+                  ))}
+                </div>
               </div>
-              <div className="space-y-1">
-                {activeSeries.map((s) => (
-                  <div key={s.key} className="flex items-center justify-between gap-4 text-xs">
-                    <span className="text-[#f5f7fa]">{s.label}</span>
-                    <span className="font-mono-num font-semibold" style={{ color: s.color }}>
-                      {(s.values[activeHoverGlobalIdx] ?? 0).toLocaleString('en-US')}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
 
         {/* Telegram-style Range Slider */}

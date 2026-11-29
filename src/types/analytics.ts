@@ -328,3 +328,38 @@ export interface WeekdayHourCell {
   avgShareRate: number;
   avgViews: number;
 }
+
+export interface ChannelMemberRecord {
+  id: number;
+  firstName: string;
+  lastName?: string;
+  username?: string;
+  status: 'creator' | 'admin' | 'member' | 'restricted' | 'banned' | 'left';
+  joinedAt?: number;
+}
+
+export interface ChannelMemberSnapshot {
+  channelId: number;
+  capturedAt: number;
+  totalMembers: number;
+  isPartial: boolean;
+  members: ChannelMemberRecord[];
+}
+
+export interface LeftMemberRecord extends ChannelMemberRecord {
+  lastSeenAt: number;
+  detectedAt: number;
+}
+
+export interface StoredChannelMembersState {
+  latestSnapshot: ChannelMemberSnapshot | null;
+  previousSnapshot: ChannelMemberSnapshot | null;
+  leftMembers: LeftMemberRecord[];
+  lastCheckedAt?: number;
+  lastDeltaSummary?: {
+    leftCount: number;
+    joinedCount: number;
+    checkedAt: number;
+  };
+}
+

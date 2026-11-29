@@ -1,6 +1,7 @@
 import type {
   ApiCredentials,
   BroadcastOverviewStats,
+  ChannelMemberSnapshot,
   ChannelSummary,
   NetworkConfig,
   PostDetailedStats,
@@ -237,6 +238,13 @@ class TelegramWorkerBridge {
       rawMessages: RawChannelMessage[];
       hasMoreHistory: boolean;
     }>({ type: 'fetch_older_messages', channelId, offsetId, offsetDateMs, limit });
+  }
+
+  fetchChannelMembers(channelId: number, previousMemberIds?: number[]) {
+    return this.invoke<{
+      snapshot: ChannelMemberSnapshot;
+      confirmedPresentIds: number[];
+    }>({ type: 'fetch_channel_members', channelId, previousMemberIds });
   }
 
   fetchPostDetails(

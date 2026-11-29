@@ -60,6 +60,25 @@ export const translations = {
     rangeLabel: 'بازه',
     noChartDataMsg: 'داده‌ای برای نمایش در این بازه زمانی وجود ندارد.',
     noLanguageDataMsg: 'آمار زبان مخاطبان هنوز در دسترس نیست.',
+    memberSnapshotTitle: 'اسنپ‌شات اعضا و ردیابی ریزش (Left Members)',
+    memberSnapshotSub: 'اسنپ‌شات اعضا به‌صورت خودکار بررسی می‌شود و فقط در صورت تغییر نسبت به اسنپ‌شات قبلی، تغییرات نمایش داده شده و اسنپ‌شات جدید ثبت می‌شود.',
+    captureMembersBtn: 'بررسی مجدد اعضا',
+    capturingMembersBtn: 'در حال بررسی خودکار...',
+    memberSnapshotNoChange: 'تغییری نسبت به اسنپ‌شات قبلی مشاهده نشد (اسنپ‌شات قبلی حفظ شد).',
+    memberSnapshotChangedSummary: (joined: number, left: number) =>
+      `تغییر شناسایی شد و اسنپ‌شات جدید ثبت گردید (+${joined.toLocaleString('en-US')} عضو جدید · -${left.toLocaleString('en-US')} خروج)`,
+    clearLeftMembersBtn: 'پاک‌کردن لیست',
+    lastMemberSnapshotLabel: 'آخرین اسنپ‌شات اعضا:',
+    noMemberSnapshotYet: 'هنوز اسنپ‌شاتی از اعضا گرفته نشده است.',
+    capturedMembersCount: (count: number, total: number, isPartial: boolean) =>
+      isPartial
+        ? `${count.toLocaleString('en-US')} عضو اخیر از ${total.toLocaleString('en-US')} عضو (محدودیت ۲۰۰تایی تلگرام)`
+        : `${count.toLocaleString('en-US')} عضو ثبت شد`,
+    leftMembersTitle: (count: number) => `اعضای خارج‌شده (${count.toLocaleString('en-US')})`,
+    noLeftMembersMsg: 'در مقایسه با اسنپ‌شات قبلی، عضو خارج‌شده‌ای شناسایی نشد.',
+    leftMemberLastSeen: 'آخرین حضور:',
+    leftMemberDetectedAt: 'زمان تشخیص خروج:',
+    sampleMembersNote: 'در حالت دمو امکان دریافت لیست واقعی اعضای تلگرام وجود ندارد.',
     formatCol: 'فرمت محتوا',
     postsCol: 'تعداد پست',
     avgViewsCol: 'میانگین ویو',
@@ -421,6 +440,25 @@ export const translations = {
     rangeLabel: 'Range',
     noChartDataMsg: 'No chart data available for this period.',
     noLanguageDataMsg: 'No language statistics available yet.',
+    memberSnapshotTitle: 'Member Snapshot & Left Members Tracker',
+    memberSnapshotSub: 'Member snapshots are checked automatically; when changes occur compared to the previous snapshot, deltas are shown and a new snapshot is saved.',
+    captureMembersBtn: 'Re-check Members',
+    capturingMembersBtn: 'Auto-checking...',
+    memberSnapshotNoChange: 'No changes detected since the previous snapshot (existing snapshot kept).',
+    memberSnapshotChangedSummary: (joined: number, left: number) =>
+      `Changes detected & new snapshot saved (+${joined.toLocaleString('en-US')} joined · -${left.toLocaleString('en-US')} left)`,
+    clearLeftMembersBtn: 'Clear list',
+    lastMemberSnapshotLabel: 'Last member snapshot:',
+    noMemberSnapshotYet: 'No member snapshot captured yet.',
+    capturedMembersCount: (count: number, total: number, isPartial: boolean) =>
+      isPartial
+        ? `${count.toLocaleString('en-US')} recent of ${total.toLocaleString('en-US')} members (Telegram 200-cap)`
+        : `${count.toLocaleString('en-US')} members captured`,
+    leftMembersTitle: (count: number) => `Left Members (${count.toLocaleString('en-US')})`,
+    noLeftMembersMsg: 'No left members detected compared to the previous snapshot.',
+    leftMemberLastSeen: 'Last seen:',
+    leftMemberDetectedAt: 'Detected left:',
+    sampleMembersNote: 'Live Telegram member fetching is disabled in Sample Demo mode.',
     formatCol: 'Format',
     postsCol: 'Posts',
     avgViewsCol: 'Avg Views',

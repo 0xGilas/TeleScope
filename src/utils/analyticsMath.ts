@@ -3,11 +3,14 @@ import type {
   AttributedPostContribution,
   CalendarMode,
   ChannelBenchmarks,
+  ChannelMemberRecord,
+  ChannelMemberSnapshot,
   ChannelSnapshot,
   DailyDeltaRecord,
   DateAttributionResult,
   FormatInsight,
   LanguageCode,
+  LeftMemberRecord,
   MediaKind,
   MessageDailyActivity,
   ParsedStatsGraph,
@@ -1084,6 +1087,91 @@ export function shouldUseDualAxis(
   yScaled?: boolean,
 ): boolean {
   return resolveDualAxisPlan(activeSeries, graphType, visibleIndices, yScaled).isDualAxis;
+}
+
+export interface MemberSnapshotDiffResult {
+  hasChanges: boolean;
+  newlyLeft: LeftMemberRecord[];
+  newlyJoined: ChannelMemberRecord[];
+  leftMembers: LeftMemberRecord[];
+}
+
+/**
+ * Compares a previous member snapshot with a newly captured one, returning
+ * whether any membership change occurred plus newly left / joined members.
+ */
+export function evaluateMemberSnapshotChange(
+  prev: ChannelMemberSnapshot | null,
+  next: ChannelMemberSnapshot,
+  existingLeftMembers: LeftMemberRecord[] = [],
+  confirmedPresentIds: number[] = [],
+): MemberSnapshotDiffResult {
+  const presentIds = new Set<number>(next.members.map((m) => m.id));
+  for (const id of confirmedPresentIds) {
+    presentIds.add(id);
+  }
+
+  const prevActiveIds = new Set<number>();
+  const newlyLeft: LeftMemberRecord[] = [];
+  const newlyJoined: ChannelMemberRecord[] = [];
+
+  const leftById = new Map<number, LeftMemberRecord>();
+  for (const item of existingLeftMembers) {
+    if (!presentIds.has(item.id)) {
+      leftById.set(item.id, item);
+    }
+  }
+
+  if (prev) {
+    for (const member of prev.members) {
+      if (member.status === 'left' || member.status === 'banned') continue;
+      prevActiveIds.add(member.id);
+      if (!presentIds.has(member.id)) {
+        const record: LeftMemberRecord = {
+          ...member,
+          status: 'left',
+          lastSeenAt: prev.capturedAt,
+          detectedAt: next.capturedAt,
+        };
+        newlyLeft.push(record);
+        leftById.set(member.id, record);
+      }
+    }
+
+    for (const member of next.members) {
+      if (member.status === 'left' || member.status === 'banned') continue;
+      if (!prevActiveIds.has(member.id)) {
+        newlyJoined.push(member);
+      }
+    }
+  }
+
+  const hasChanges =
+    !prev ||
+    newlyLeft.length > 0 ||
+    newlyJoined.length > 0 ||
+    prev.totalMembers !== next.totalMembers;
+
+  return {
+    hasChanges,
+    newlyLeft,
+    newlyJoined,
+    leftMembers: Array.from(leftById.values()).sort((a, b) => b.detectedAt - a.detectedAt),
+  };
+}
+
+/**
+ * Compares a previous member snapshot with a newly captured one and returns
+ * the updated list of detected left members (removing anyone who rejoined).
+ */
+export function diffMemberSnapshots(
+  prev: ChannelMemberSnapshot | null,
+  next: ChannelMemberSnapshot,
+  existingLeftMembers: LeftMemberRecord[] = [],
+  confirmedPresentIds: number[] = [],
+): LeftMemberRecord[] {
+  return evaluateMemberSnapshotChange(prev, next, existingLeftMembers, confirmedPresentIds)
+    .leftMembers;
 }
 
 export function formatMediaDuration(seconds?: number): string {

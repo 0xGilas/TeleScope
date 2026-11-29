@@ -4,6 +4,7 @@ import type {
   DailyDeltaRecord,
   NetworkConfig,
   PostDetailedStats,
+  StoredChannelMembersState,
   StoredVaultAccount,
 } from '../types/analytics';
 
@@ -810,6 +811,27 @@ export async function loadChannelSnapshotHistory(
   }
 }
 
+export async function saveChannelMembersState(
+  channelId: number,
+  state: StoredChannelMembersState,
+): Promise<void> {
+  try {
+    await idbSet(STORE_SNAPSHOTS, `ch:${channelId}:members`, state);
+  } catch {
+    // ignore if db unavailable
+  }
+}
+
+export async function loadChannelMembersState(
+  channelId: number,
+): Promise<StoredChannelMembersState | null> {
+  try {
+    return (await idbGet<StoredChannelMembersState>(STORE_SNAPSHOTS, `ch:${channelId}:members`)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function clearChannelCache(channelId: number): Promise<void> {
   try {
     const db = await openVaultDb();
@@ -824,6 +846,7 @@ export async function clearChannelCache(channelId: number): Promise<void> {
       const store = tx.objectStore(STORE_SNAPSHOTS);
       store.delete(`ch:${channelId}:meta`);
       store.delete(`ch:${channelId}:stats`);
+      store.delete(`ch:${channelId}:members`);
       store.delete(`ch:${channelId}`);
       if (range) {
         store.delete(range);

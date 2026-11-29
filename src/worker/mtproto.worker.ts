@@ -13,6 +13,8 @@ import type { WebSocketConstructor } from '@fuman/net';
 import type {
   ApiCredentials,
   BroadcastOverviewStats,
+  ChannelMemberRecord,
+  ChannelMemberSnapshot,
   ChannelSummary,
   MediaKind,
   NetworkConfig,
@@ -70,6 +72,12 @@ export type WorkerCommand =
       offsetId: number;
       offsetDateMs: number;
       limit?: number;
+    }
+  | {
+      id: string;
+      type: 'fetch_channel_members';
+      channelId: number;
+      previousMemberIds?: number[];
     }
   | {
       id: string;
@@ -1106,6 +1114,7 @@ async function handleCommand(cmd: WorkerCommand): Promise<unknown> {
           }
         }
       }
+      channels.sort((a, b) => b.membersCount - a.membersCount || a.title.localeCompare(b.title));
       // Download sharp 160x160 channel avatars concurrently without blocking dialog list render
       void hydrateChannelAvatarsInBackground(client, avatarTargets, expectedClientGen);
       return channels;
@@ -1308,6 +1317,51 @@ async function handleCommand(cmd: WorkerCommand): Promise<unknown> {
       }
 
       return { rawMessages, hasMoreHistory };
+    }
+
+    case 'fetch_channel_members': {
+      if (!tgClient) throw new Error('Client not initialized');
+      const client = tgClient;
+      const res = await client.getChatMembers(cmd.channelId, {
+        limit: 200,
+        offset: 0,
+        type: 'recent',
+      });
+      const members: ChannelMemberRecord[] = res.map((m) => ({
+        id: m.user.id,
+        firstName: m.user.firstName,
+        lastName: m.user.lastName ?? undefined,
+        username: m.user.username ?? undefined,
+        status: m.status,
+        joinedAt: m.joinedDate ? m.joinedDate.getTime() : undefined,
+      }));
+      const fetchedSet = new Set(members.map((m) => m.id));
+      const isPartial = res.total > res.length;
+      const confirmedPresentIds: number[] = [];
+
+      // If Telegram capped results at 200, verify missing members from previous snapshot directly
+      if (isPartial && cmd.previousMemberIds && cmd.previousMemberIds.length > 0) {
+        const missing = cmd.previousMemberIds.filter((id) => !fetchedSet.has(id)).slice(0, 30);
+        for (const userId of missing) {
+          try {
+            const member = await client.getChatMember({ chatId: cmd.channelId, userId });
+            if (member && member.status !== 'left' && member.status !== 'banned') {
+              confirmedPresentIds.push(userId);
+            }
+          } catch {
+            // USER_NOT_PARTICIPANT or inaccessible -> treat as left
+          }
+        }
+      }
+
+      const snapshot: ChannelMemberSnapshot = {
+        channelId: cmd.channelId,
+        capturedAt: Date.now(),
+        totalMembers: res.total || members.length,
+        isPartial,
+        members,
+      };
+      return { snapshot, confirmedPresentIds };
     }
 
     case 'fetch_post_media_preview': {

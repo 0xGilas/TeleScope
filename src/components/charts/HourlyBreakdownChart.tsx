@@ -18,8 +18,10 @@ export const HourlyBreakdownChart: React.FC<HourlyBreakdownChartProps> = React.m
     const secondary = graph.series[1];
     const [hoverHour, setHoverHour] = useState<number | null>(null);
     const [pinnedHour, setPinnedHour] = useState<number | null>(null);
+    const [pointerPos, setPointerPos] = useState<{ x: number; y: number; width: number } | null>(null);
+    const chartContainerRef = useRef<HTMLDivElement | null>(null);
     const rafRef = useRef<number | null>(null);
-    const pendingPointerRef = useRef<{ clientX: number; target: SVGRectElement } | null>(null);
+    const pendingPointerRef = useRef<{ clientX: number; clientY: number; target: SVGRectElement } | null>(null);
 
     useEffect(() => {
       return () => {
@@ -100,7 +102,11 @@ export const HourlyBreakdownChart: React.FC<HourlyBreakdownChartProps> = React.m
     const handlePointerMove = useCallback(
       (e: React.PointerEvent<SVGRectElement>) => {
         if (e.pointerType === 'touch') return;
-        pendingPointerRef.current = { clientX: e.clientX, target: e.currentTarget };
+        pendingPointerRef.current = {
+          clientX: e.clientX,
+          clientY: e.clientY,
+          target: e.currentTarget,
+        };
         if (rafRef.current === null) {
           rafRef.current = requestAnimationFrame(() => {
             rafRef.current = null;
@@ -108,6 +114,14 @@ export const HourlyBreakdownChart: React.FC<HourlyBreakdownChartProps> = React.m
             if (!pending) return;
             const idx = getHourFromClientX(pending.clientX, pending.target);
             if (idx !== null) setHoverHour(idx);
+            const containerRect = chartContainerRef.current?.getBoundingClientRect();
+            if (containerRect && containerRect.width > 0) {
+              setPointerPos({
+                x: pending.clientX - containerRect.left,
+                y: pending.clientY - containerRect.top,
+                width: containerRect.width,
+              });
+            }
           });
         }
       },
@@ -121,6 +135,7 @@ export const HourlyBreakdownChart: React.FC<HourlyBreakdownChartProps> = React.m
       }
       pendingPointerRef.current = null;
       setHoverHour(null);
+      setPointerPos(null);
     }, []);
 
     const handleOverlayClick = useCallback(
@@ -200,6 +215,7 @@ export const HourlyBreakdownChart: React.FC<HourlyBreakdownChartProps> = React.m
         </div>
 
         <div
+          ref={chartContainerRef}
           className="relative select-none rounded-lg focus-visible:outline-2 focus-visible:outline-[#2AABEE]"
           dir="ltr"
           tabIndex={0}
@@ -357,38 +373,48 @@ export const HourlyBreakdownChart: React.FC<HourlyBreakdownChartProps> = React.m
             />
           </svg>
 
-          {/* Crisp Hover / Pinned Tooltip */}
-          {activeHour !== null && (
-            <div
-              className={`pointer-events-none absolute top-2 tg-tooltip-glass rounded-xl px-3 py-2 ${
-                activeHour >= Math.floor(count / 2) ? 'left-12' : 'right-2'
-              }`}
-              style={{ minWidth: 148 }}
-            >
-              <div className="text-[11px] font-medium text-[#7f91a4] font-mono-num mb-1">
-                {String(activeHour).padStart(2, '0')}:00 {timezoneLabel}
-              </div>
-              <div className="space-y-1">
-                <div className="flex items-center justify-between gap-4 text-xs">
-                  <span className="text-[#f5f7fa]">{primary.label}</span>
-                  <span className="font-mono-num font-semibold text-[#5EC2F6]">
-                    {(values[activeHour] ?? 0).toLocaleString('en-US')}
-                  </span>
+          {/* Crisp Hover / Pinned Tooltip positioned above cursor (or active bar) */}
+          {activeHour !== null && (() => {
+            const centerX = padLeft + (activeHour + 0.5) * stepW;
+            const clampedLeft = pointerPos
+              ? `${Math.max(80, Math.min(pointerPos.width - 80, pointerPos.x))}px`
+              : `${Math.max(12, Math.min(88, (centerX / svgWidth) * 100))}%`;
+            const topPos = pointerPos ? `${pointerPos.y - 14}px` : '8px';
+            return (
+              <div
+                className="pointer-events-none absolute z-20 tg-tooltip-glass rounded-xl px-3 py-2 shadow-xl"
+                style={{
+                  minWidth: 148,
+                  left: clampedLeft,
+                  top: topPos,
+                  transform: 'translate(-50%, -100%)',
+                }}
+              >
+                <div className="text-[11px] font-medium text-[#7f91a4] font-mono-num mb-1">
+                  {String(activeHour).padStart(2, '0')}:00 {timezoneLabel}
                 </div>
-                {secondary && (
+                <div className="space-y-1">
                   <div className="flex items-center justify-between gap-4 text-xs">
-                    <span className="text-[#8B9BB0]">{secondary.label}</span>
-                    <span
-                      className="font-mono-num font-semibold"
-                      style={{ color: secondary.color || '#8B9BB0' }}
-                    >
-                      {(secondaryValues[activeHour] ?? 0).toLocaleString('en-US')}
+                    <span className="text-[#f5f7fa]">{primary.label}</span>
+                    <span className="font-mono-num font-semibold text-[#5EC2F6]">
+                      {(values[activeHour] ?? 0).toLocaleString('en-US')}
                     </span>
                   </div>
-                )}
+                  {secondary && (
+                    <div className="flex items-center justify-between gap-4 text-xs">
+                      <span className="text-[#8B9BB0]">{secondary.label}</span>
+                      <span
+                        className="font-mono-num font-semibold"
+                        style={{ color: secondary.color || '#8B9BB0' }}
+                      >
+                        {(secondaryValues[activeHour] ?? 0).toLocaleString('en-US')}
+                      </span>
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
       </section>
     );
